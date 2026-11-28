@@ -135,6 +135,8 @@ export interface TrialResults {
   probe: ProbeResult | null
   geometry: MazeGeometry
   trajectory: TrajectoryPoint[] | null
+  /** Por que a série não foi exibida (ex.: gerada a partir de outro vídeo). */
+  trajectory_warning: string | null
 }
 
 export function getTrialResults(trialId: number) {

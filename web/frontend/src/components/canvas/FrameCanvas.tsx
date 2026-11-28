@@ -24,7 +24,10 @@ export const FrameCanvas = forwardRef<HTMLImageElement, FrameCanvasProps>(functi
   ref,
 ) {
   return (
-    <div className={`relative inline-block ${className ?? ''}`}>
+    // `self-start` + `inline-block`: o wrapper tem a largura da imagem mesmo dentro de um
+    // flex em coluna (que esticaria o item). Mais largo que a imagem, o overlay SVG
+    // (`inset-0`, `viewBox` em px da imagem) ficaria centralizado e deslocado dela.
+    <div className={`relative inline-block self-start ${className ?? ''}`}>
       <img
         ref={ref}
         src={src}

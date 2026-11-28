@@ -559,7 +559,12 @@ export function TrialResultsStep({ trialId, onBack }: TrialResultsStepProps) {
               <CardTitle>Trajetória e ordem de visitação</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-              {data.trial.filepath && data.trajectory ? (
+              {data.trajectory_warning && (
+                <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-800">
+                  {data.trajectory_warning}
+                </p>
+              )}
+              {data.trial.filepath ? (
                 <FrameCanvas
                   src={frameUrl(data.trial.filepath, 0)}
                   onImageLoad={(img) =>
@@ -569,7 +574,7 @@ export function TrialResultsStep({ trialId, onBack }: TrialResultsStepProps) {
                     imageSize && (
                       <TrajectoryOverlay
                         geometry={data.geometry}
-                        trajectory={data.trajectory}
+                        trajectory={data.trajectory ?? []}
                         visits={visits}
                         width={imageSize.width}
                         height={imageSize.height}
@@ -578,7 +583,7 @@ export function TrialResultsStep({ trialId, onBack }: TrialResultsStepProps) {
                   }
                 />
               ) : (
-                <p className="text-sm text-zinc-500">Trajetória indisponível.</p>
+                <p className="text-sm text-zinc-500">Vídeo do trial indisponível.</p>
               )}
               <p className="text-xs text-zinc-500">
                 Azul: trajetória do centro do corpo (● soltura, ■ fim). Laranja: buracos checados,

@@ -221,3 +221,27 @@ def read_trajectory(path: str | Path) -> pa.Table:
     table = pq.read_table(Path(path))
     validate_trajectory(table)
     return table
+
+
+def identity_mismatch(
+    metadata: dict[str, Any], *, trial_id: int, content_hash: str, cm_per_px: float
+) -> str | None:
+    """Motivo pelo qual a série não pertence a este trial, ou `None` se pertence.
+
+    Confere trial, hash do vídeo e escala gravados no Parquet contra o banco. Serve a
+    quem só **exibe** a série (a tela de resultados): uma série de outro vídeo ou de
+    outra calibração (ex.: `data/interim/trial_<id>.parquet` sobrescrito por outro
+    banco) não pode ser desenhada como se fosse deste trial.
+    """
+    if metadata.get("trial_id") != trial_id:
+        return f"a série é do trial #{metadata.get('trial_id')}, não do #{trial_id}"
+    if metadata.get("content_hash") != content_hash:
+        return "a série foi gerada a partir de outro vídeo (hash diferente)"
+    recorded = metadata.get("cm_per_px")
+    if (
+        isinstance(recorded, bool)
+        or not isinstance(recorded, int | float)
+        or not np.isclose(recorded, cm_per_px, rtol=1e-9, atol=0.0)
+    ):
+        return "a série foi gerada com outra escala (cm/px) da montagem"
+    return None
