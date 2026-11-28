@@ -87,7 +87,26 @@ código.** Quando o laboratório revisar a definição de "encontrar" — e vai
 revisar —, muda-se um número em `configs/` e reprocessa, sem tocar em visão
 computacional.
 
-## Setup
+## Instalação no laboratório (US-30)
+
+No laboratório não se usa linha de comando nem Docker. Num PowerShell aberto na pasta
+do projeto:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\instalar.ps1 -DatabaseUrl "postgresql://barnes:SENHA@localhost:5432/barnes"
+powershell -ExecutionPolicy Bypass -File scripts\iniciar.ps1   # abre o assistente web no navegador
+```
+
+O instalador é idempotente e faz: uv + Python 3.11, `uv sync --locked` com todos os
+extras de uma vez (`pose` só com GPU NVIDIA), `.env`, `barnes db migrate` no
+PostgreSQL nativo, conferência da fila e do modelo (zip + SHA-256). O pacote de
+entrega (sem PyInstaller) é este repositório num commit marcado + `uv.lock` + os
+scripts + o build do front (`web/frontend/dist`) + o modelo em zip; a equipe o gera
+com `scripts\empacotar.ps1`. Passo a passo para o operador em
+[`docs/manual-usuario.md`](docs/manual-usuario.md); licenças em
+[`docs/licencas.md`](docs/licencas.md).
+
+## Setup (desenvolvimento)
 
 Requer [uv](https://docs.astral.sh/uv/) e Python 3.11.
 
@@ -146,13 +165,16 @@ Use `--no-preview` para rodar sem abrir janela (scripts, CI).
 
 ## Interface web (wizard + dashboard)
 
-Ferramenta local de apresentação/operação (`web/backend` FastAPI + fila RQ/Redis,
-`web/frontend` React/Vite). Fora dos 30 cards; chama as mesmas funções da CLI.
+Ferramenta local de apresentação/operação (`web/backend` FastAPI + fila RQ,
+`web/frontend` React/Vite). Fora dos 30 cards; chama as mesmas funções da CLI. A
+fila usa o protocolo Redis, mas o servidor é o **Valkey** (BSD-3): o Redis 7.4+ não
+tem licença permissiva, e o Garnet não funciona com o RQ (sem Redis Streams;
+`scripts/testar_fila.py`, `docs/decisoes-sem-laboratorio.md` §20).
 
 ```powershell
 uv sync --extra web --extra anotacao     # junte aqui todos os extras desta máquina
 cd web/frontend; npm install; cd ../..
-docker compose up -d                     # Postgres 5433 + Redis 6380
+docker compose up -d --remove-orphans    # Postgres 5433 + Valkey 6380
 # três terminais, a partir de barnes-maze/:
 uv run --no-sync uvicorn web.backend.app.main:app --reload --port 8000   # aplica migrações
 uv run --no-sync python -m web.backend.worker      # reinicie após mudar código: não recarrega
@@ -164,6 +186,12 @@ pipeline roda sozinho: série → eventos → **métricas consolidadas** (latên
 censura, erros, distância, eficiência, estratégia e entropia numa única execução,
 que é o que as curvas da US-22 leem). Cada experimento precisa de um animal
 cadastrado para entrar nas curvas.
+
+**Sem Node (laboratório).** Com o front construído (`cd web/frontend; npm run build`,
+feito por `scripts\empacotar.ps1`), a própria FastAPI serve `web/frontend/dist` em
+`http://127.0.0.1:8000/`, com fallback de SPA para as rotas do React; `/api` não é
+afetado (`web/backend/app/frontend.py`). `scripts\iniciar.ps1` sobe o servidor e o
+worker e abre o navegador.
 
 **Modo demonstração.** Sem modelo de pose treinado, o passo de pose oferece
 "Rodar demonstração": uma trajetória **sintética** (regra fixa, em
@@ -402,7 +430,10 @@ relação com o que o laboratório chama de latência. Ver
 `docs/definicoes-metricas.md`.
 
 **Confira a licença de todo pacote antes de adotar.** US-30 exige nenhuma
-dependência GPL/AGPL na distribuição. Por isso `scipy` + `scikit-learn` em vez
+dependência GPL/AGPL na distribuição; as principais são BSD/MIT/Apache-2.0, com
+exceções **declaradas** em [`docs/licencas.md`](docs/licencas.md) (psycopg LGPL-3.0,
+usado sem modificação; MPL-2.0 de `tqdm`/`certifi`). Gere de novo a auditoria com
+`uv run --no-sync python scripts/auditar_licencas.py` depois de mudar o `uv.lock`. Por isso `scipy` + `scikit-learn` em vez
 de `pingouin` (GPL-3), e por isso adotar YOLO-pose (AGPL) seria decisão do
 cliente, não da equipe. Com desenvolvimento assistido por IA, a chance de uma
 sugestão GPL entrar sem revisão aumenta.

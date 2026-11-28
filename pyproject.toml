@@ -5,9 +5,11 @@ description = "Quantificação do aprendizado espacial no labirinto de Barnes"
 readme = "README.md"
 requires-python = ">=3.11,<3.12"
 
-# Licenças: apenas BSD / MIT / Apache-2.0 no bloco principal.
-# A auditoria de US-30 exige nenhuma dependência GPL/AGPL na distribuição.
-# Por isso este projeto NÃO usa pingouin (GPL-3) nem ultralytics (AGPL).
+# Licenças: BSD / MIT / Apache-2.0 no bloco principal, com UMA exceção declarada:
+# psycopg (LGPL-3.0), usado sem modificação, o que a LGPL permite numa distribuição
+# com licença própria (decisão da equipe, docs/decisoes-sem-laboratorio.md §20).
+# A auditoria de US-30 (docs/licencas.md) exige nenhuma dependência GPL/AGPL na
+# distribuição. Por isso este projeto NÃO usa pingouin (GPL-3) nem ultralytics (AGPL).
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.15",               # US-23: fisher_exact R×C com MonteCarloMethod (1.15+)
@@ -71,6 +73,7 @@ web = [
 dev = [
     "pytest>=8.0",
     "ruff>=0.4",
+    "httpx>=0.27",              # TestClient da FastAPI nos testes do servidor web — BSD-3
 ]
 
 [project.scripts]

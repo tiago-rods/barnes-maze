@@ -6,11 +6,16 @@
 # cria também o banco `barnes_test`, usado só pela suíte de testes
 # (BARNES_TEST_DATABASE_URL) — os testes nunca tocam o banco `barnes`.
 #
-# Redis é a fila de jobs (RQ) do wizard web (`web/backend`) — não faz parte
-# do pipeline CLI/testes. Mesma lógica de porta deslocada do Postgres: 6380
-# por padrão (BARNES_REDIS_PORT), para não colidir com um Redis nativo na
-# 6379. Sem volume: estado de fila é efêmero por natureza (o registro
+# A fila de jobs (RQ) do wizard web (`web/backend`) usa o protocolo Redis, mas o
+# servidor é o Valkey (BSD-3), não o Redis: desde a 7.4 o Redis tem licença
+# RSAL/SSPL/AGPL (US-30, docs/licencas.md e decisoes-sem-laboratorio.md §20). O
+# RQ 3.0 funciona com o Valkey sem mudança (testado em 28/11/2026). Não faz
+# parte do pipeline CLI/testes. Mesma lógica de porta deslocada do Postgres:
+# 6380 por padrão (BARNES_REDIS_PORT), para não colidir com um servidor nativo
+# na 6379. Sem volume: estado de fila é efêmero por natureza (o registro
 # permanente de jobs é a tabela `jobs` no Postgres, migração 0013).
+#
+# Quem tinha o serviço antigo `redis` rodando: `docker compose up -d --remove-orphans`.
 #
 #   docker compose up -d        # sobe (dados do Postgres persistem no volume)
 #   docker compose down         # para, mantendo os dados
@@ -33,12 +38,12 @@ services:
       timeout: 5s
       retries: 5
 
-  redis:
-    image: redis:7-alpine
+  valkey:
+    image: valkey/valkey:8.1.12-alpine   # versão fixada; atualizar junto de docs/licencas.md
     ports:
       - "${BARNES_REDIS_PORT:-6380}:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 5

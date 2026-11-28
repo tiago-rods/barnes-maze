@@ -618,6 +618,63 @@ vem do laboratório:
 
 Decidido em: 28/11/2026 · por: equipe (usuário, no planejamento do Sprint 5)
 
+## 20. Empacotamento, licenças e instalação (US-30)
+
+**Decisões (usuário, no planejamento do Sprint 5):**
+
+| Tema | Decisão | Por quê |
+|---|---|---|
+| Fila no desenvolvimento | `docker-compose.yml` usa **Valkey** (`valkey/valkey:8.1.12-alpine`, BSD-3) no lugar de `redis:7-alpine` | desde a 7.4 o Redis usa RSAL/SSPL/AGPL |
+| Fila no laboratório | **Garnet** (Microsoft, MIT), nativo no Windows e sem Docker | dispensa Docker e WSL no laboratório |
+| psycopg (LGPL-3.0) | **aceito e declarado** como exceção à regra "só BSD/MIT/Apache" | LGPL usada como biblioteca, sem modificação e trocável pelo usuário, é compatível com a distribuição |
+| Formato do pacote | **sem PyInstaller e sem Nuitka**: repositório num commit marcado + `uv.lock` + `scripts\instalar.ps1`/`iniciar.ps1` + build estático do front + modelo em zip com hash | o `uv.lock` já reproduz o ambiente; um executável congelado esconderia a proveniência (commit, versões) que a US-27 registra |
+
+**Resultado do teste do Garnet (28/11/2026): incompatível com o RQ.** O RQ 3.0 foi
+testado contra o Garnet (imagem `ghcr.io/microsoft/garnet`, versão `main` de
+24/11/2026) e contra o Valkey 8.1.12, com o `SimpleWorker` do projeto (jobs com
+sucesso, com falha e em lote):
+
+- **Valkey:** tudo funcionou (status, resultados e registros de jobs).
+- **Garnet:** o enfileiramento funciona, mas **todo job falha ao gravar o resultado**:
+  o Garnet não implementa Redis Streams (`XADD`, `XRANGE`, `XREVRANGE`, `XTRIM`:
+  "unknown command"), que o RQ usa desde a 1.12 para guardar o resultado de cada job em
+  `rq:results:<id>`. O Lua também vem desligado por padrão.
+
+Consequência: o Garnet **não** é usado, e a fila não foi reescrita (fora do escopo e
+contra a decisão). Vale o **plano B**: Valkey no laboratório, via **Podman Desktop**
+(Apache-2.0, sem a licença paga do Docker Desktop) ou via **WSL** (pacote do Ubuntu;
+o `redis-server` 7.0 do Ubuntu 24.04 ainda é BSD-3). Procedimento no manual, §1.4.
+Se uma versão futura do Garnet implementar Redis Streams, o teste
+(`scripts/testar_fila.py`) deve ser repetido antes de trocar.
+
+**Outras decisões registradas:**
+
+- **Docker Desktop** é pago para uso comercial em organizações grandes, o que pode
+  incluir o LNBio/CNPEM. No laboratório, o banco é o **PostgreSQL nativo** (SCRUM-148) e
+  a fila é o Valkey via Podman ou WSL. Docker continua só na máquina da equipe.
+- **PySide6 (LGPL-3.0)** fica fora da distribuição: só no extra `gui`, que o instalador
+  não instala.
+- **YOLO-pose/Ultralytics (AGPL-3.0) não é usado** (SCRUM-316): a pose é SLEAP-NN
+  (BSD-3). A condição de licenciamento AGPL do card não se aplica.
+- **MPL-2.0** (`tqdm`, `certifi`; `lightningcss` no build do front): copyleft só por
+  arquivo, usada sem modificação: compatível. Declarada em `docs/licencas.md`.
+- **Configuração:** o card fala em `barnes.yaml`; o projeto usa `configs/default.yaml`
+  (limiares) + `.env` (conexões). A divergência fica registrada no manual (§2), sem
+  criar um terceiro arquivo.
+- **Assistente web sem Node no laboratório:** a FastAPI entrega o build estático
+  (`web/frontend/dist`), com fallback de SPA, e o `npm run build` roda só no
+  empacotamento (`scripts\empacotar.ps1`).
+
+**Pendência externa (SCRUM-317/318):** a instalação do zero por um integrante do
+**laboratório**, numa máquina limpa e seguindo só o manual, não pôde ser feita (sem
+contato com o LNBio). Procedimento substituto: uma pessoa da equipe que não participou
+do empacotamento instala numa máquina ou VM Windows limpa seguindo só o manual e
+processa o trial de exemplo no **modo demonstração**, já que **não existe modelo de pose
+treinado com vídeos reais**: o exemplo é sintético. O registro da rodada fica no manual,
+§1.6. O critério do card continua não atendido até o laboratório repeti-lo.
+
+Decidido em: 28/11/2026 · por: equipe (usuário, no planejamento do Sprint 5)
+
 ---
 
 ## Referências citadas

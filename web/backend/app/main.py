@@ -14,6 +14,7 @@ from fastapi import FastAPI
 
 from barnes.db.connection import apply_migrations, get_connection
 
+from .frontend import mount_frontend
 from .routers import (
     catalog,
     events,
@@ -59,3 +60,7 @@ app.include_router(metrics.router)
 app.include_router(strategy.router)
 app.include_router(learning.router)
 app.include_router(report.router)
+
+# US-30: o build do front (web/frontend/dist) é servido pela própria API no laboratório,
+# sem Node. Fica por último: o fallback de SPA não pode encobrir nenhuma rota /api.
+mount_frontend(app)

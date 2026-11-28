@@ -106,7 +106,7 @@ uv run barnes catalog list [--experiment-id N] [--verificar-hash] [--procurar-em
 
 ```bash
 cp .env.example .env                 # once; .env is gitignored (holds the DSN)
-docker compose up -d                 # Postgres 16 on port 5433 (BARNES_PG_PORT)
+docker compose up -d                 # Postgres 16 on 5433 (BARNES_PG_PORT) + Valkey on 6380
 uv run barnes db migrate             # dev DB `barnes`
 uv run barnes db migrate --dsn postgresql://barnes:barnes@localhost:5433/barnes_test
 ```
@@ -488,6 +488,25 @@ sources are `bloqueado`, never `aprovado`; the overall status is `aprovado` only
 section is. When a validation tool changes its artifact format, update its reader and
 `tests/report/test_concordancia.py` (which writes rounds with the real producers).
 
+US-30 (packaging, no PyInstaller/Nuitka): the deliverable is this repo at a tagged
+commit + `uv.lock` + `scripts/instalar.ps1` (idempotent: uv, `uv sync --locked` with
+every extra in one command, `.env`, native PostgreSQL + `db migrate`, queue check, model
+zip + SHA-256) + `scripts/iniciar.ps1` (worker + uvicorn + browser) + the static front
+build. `scripts/empacotar.ps1` (team only) runs `npm ci && npm run build`, the license
+audit and zips the model; it never tags or commits. The lab has no Node: FastAPI serves
+`web/frontend/dist` (`web/backend/app/frontend.py`, `mount_frontend` registered LAST in
+`main.py`): files under dist are served, any other non-`/api` path returns `index.html`
+(SPA fallback), `/api/*` misses stay JSON 404. Keep new API routers above
+`mount_frontend(app)`. The queue server is **Valkey** (`docker-compose.yml`, service
+`valkey`, pinned tag): Redis 7.4+ is not permissively licensed, and **Garnet does not
+work with RQ** (no Redis Streams; RQ stores results in `rq:results:*` streams; tested
+28/11/2026 with `scripts/testar_fila.py`). Lab plan B: Valkey via Podman or WSL. The
+PowerShell scripts must stay Windows PowerShell 5.1-compatible and be saved as UTF-8
+**with BOM** (5.1 reads BOM-less files as ANSI and garbles accents). `docs/manual-usuario.md`
+is organized for a non-CLI operator (install → config → web wizard → reports →
+troubleshooting); all CLI detail lives in its Appendix A — when a command changes,
+update the appendix (and the matching roteiro step).
+
 US-28 (`tests/test_us28_trial_referencia.py`): regression test over a versioned
 **synthetic** video (`tests/fixtures/trial_referencia.mp4`) with a known trajectory
 injected as `PoseFrames` → `build_series`; expected values (abs. tolerance 1e-6) and
@@ -539,6 +558,10 @@ US-16/17/20 persistence and the exact descriptive aggregation convention.
   instead of bare `Exception`.
 - No GPL/AGPL dependencies anywhere in the main dependency group — this is
   an explicit distribution constraint (see comments in `pyproject.toml`).
+  Main deps are BSD/MIT/Apache-2.0 with **declared** exceptions only: psycopg
+  (LGPL-3.0, used unmodified) and MPL-2.0 (`tqdm`, `certifi`). Any new non-permissive
+  license needs a declared exception in `docs/licencas.md` (regenerate it with
+  `uv run --no-sync python scripts/auditar_licencas.py` after changing `uv.lock`).
   This is why `scipy`/`scikit-learn` are used instead of `pingouin` (GPL-3),
   and why adopting YOLO-pose (AGPL) instead of SLEAP would need to be the
   client's decision, not the team's.

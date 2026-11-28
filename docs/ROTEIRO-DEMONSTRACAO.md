@@ -93,14 +93,17 @@ perde o contraste. O esperado aqui é a lista vazia:
 git status --short
 ```
 
-Suba o Postgres e instale as dependências. O extra `anotacao` (leitor do
-projeto do SLEAP, US-06) é necessário para que nenhum teste fique pulado na B.1:
+Suba o Postgres e a fila (Valkey) e instale as dependências. Os extras `anotacao`
+(leitor do projeto do SLEAP, US-06), `web` e `longitudinal` são necessários para
+que nenhum teste fique pulado na B.1. Todos num comando só: um `uv sync` sem um
+extra o desinstala. O `--remove-orphans` remove o serviço `redis` antigo, trocado
+pelo `valkey` na US-30:
 
 ```powershell
-docker compose up -d
+docker compose up -d --remove-orphans
 ```
 ```powershell
-uv sync --system-certs --extra anotacao
+uv sync --system-certs --extra anotacao --extra web --extra longitudinal
 ```
 
 ### A.2 Banco de demonstração limpo
@@ -1978,6 +1981,50 @@ sintéticas gravadas pelas próprias ferramentas de cada história:
 
 ```powershell
 uv run pytest tests/report/test_concordancia.py -v
+```
+
+### B.22 US-30 — Instalação, assistente sem Node e licenças
+
+O que dizer antes: o pacote de entrega não é um executável. É o repositório num commit
+marcado, com o `uv.lock`, os scripts de instalação, o assistente web já construído e o
+modelo em zip com hash. No laboratório não há Node nem Docker: o PostgreSQL é nativo e a
+fila é o Valkey. O manual foi reorganizado para quem não usa a linha de comando
+(`docs/manual-usuario.md`; a linha de comando ficou no Apêndice A).
+
+**O instalador em simulação** mostra cada passo com OK ou ATENÇÃO, sem instalar nada:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\instalar.ps1 -DryRun
+```
+
+**A fila funciona com o RQ** (o mesmo teste que mostrou que o Garnet não funciona):
+
+```powershell
+uv run --no-sync python scripts\testar_fila.py redis://localhost:6380/15
+```
+
+**O assistente sem Node.** Com o front construído (`cd web\frontend; npm run build`, uma vez, na
+máquina da equipe), a própria API entrega a página. Feche o `npm run dev`, se estiver
+aberto, e:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\iniciar.ps1 -DryRun
+```
+
+Sem o `-DryRun`, abrem as janelas do worker e do servidor e o navegador em
+`http://127.0.0.1:8000/`. As rotas do React (`/dashboard`, `/trials/<id>`) e a API
+(`/api/...`) funcionam pela mesma porta.
+
+**As licenças:** abra `docs/licencas.md` e mostre o resumo (psycopg LGPL declarado,
+Redis trocado pelo Valkey, PySide6 fora, SLEAP-NN BSD-3, YOLO/AGPL não usado, Docker
+Desktop fora do laboratório) e a tabela "Licenças para revisão".
+
+O que dizer sobre a pendência: a instalação do zero por alguém do laboratório numa
+máquina limpa não foi feita (sem contato). O procedimento substituto da equipe está no
+manual, §1.6, e o exemplo usa o modo demonstração, porque não há modelo de pose real.
+
+```powershell
+uv run pytest tests/web/test_frontend_static.py -v
 ```
 
 ## Parte C — Encerramento
