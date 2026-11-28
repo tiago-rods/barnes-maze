@@ -21,6 +21,7 @@ from barnes.db.trial_results import insert_trial_result
 from barnes.events.sequence import build_sequence, to_visit_sequence
 from barnes.geometry.reference_frame import target_room_angle
 from barnes.metrics.errors import compute_errors, load_error_definition
+from barnes.metrics.phase import require_training_trial
 from barnes.pose.dataset import file_sha256, git_revision_record
 from barnes.pose.trajectory import read_metadata
 from barnes.provenance import DEFAULT_THRESHOLDS_PATH, PACKAGE_DIR, GitState, thresholds_snapshot
@@ -62,6 +63,10 @@ def compute_strategy_core(
     Mesma sequência de passos de `cli_strategy.py`'s `classify`; compartilhada
     com o job de métricas consolidadas (`trial_metrics_jobs`).
     """
+    # US-26 RN05: estratégia, erros e entropia são relativos ao alvo de treino.
+    require_training_trial(
+        inputs.trial.phase, trial_id=trial_id, metrica="a estratégia de busca (US-20)"
+    )
     thresholds = load_strategy_thresholds(config_path)
     error_definition = load_error_definition(config_path)
     geometry, rotation_deg, target_hole_number, entries, source_execucao_id = load_sequence_entries(

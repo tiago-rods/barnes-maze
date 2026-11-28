@@ -7,25 +7,19 @@ from typing import Annotated
 import typer
 
 from barnes.db.connection import get_connection
-from barnes.db.export import (
-    ExportError,
-    list_trial_ids_by_phase,
-    load_export_context,
-    load_identity,
-    set_experiment_group,
-)
+from barnes.db.export import set_experiment_group
 from barnes.metrics.latency import load_time_limit
-from barnes.report import write_csv
-from barnes.report.probes_csv import (
-    PROBES_CSV_ALL_COLUMNS,
-    build_probes_row,
-    missing_probes_row,
-)
-from barnes.report.trials_csv import (
-    TRIALS_CSV_ALL_COLUMNS,
-    build_trials_row,
-    missing_trials_row,
-)
+from barnes.report.export import ExportOutcome, export_probes_csv, export_trials_csv
+
+
+def _report(outcome: ExportOutcome) -> None:
+    """Mensagens comuns: avisos e pendências; código 2 se houver pendência."""
+    for aviso in outcome.avisos:
+        typer.echo(f"Aviso: {aviso}", err=True)
+    for pendencia in outcome.pendencias:
+        typer.echo(f"Pendência: trial #{pendencia.trial_id}: {pendencia.motivo}", err=True)
+    if outcome.pendencias:
+        raise typer.Exit(code=2)
 
 
 def register_report_commands(report_app: typer.Typer, command_errors: Callable) -> None:
@@ -56,35 +50,12 @@ def register_report_commands(report_app: typer.Typer, command_errors: Callable) 
         """Exporta trials.csv (acquisition/habituation) no esquema do laboratório (US-25)."""
         with command_errors():
             limite = tempo_limite_s if tempo_limite_s is not None else load_time_limit(config)
-            rows = []
-            pendencias = []
             with get_connection(dsn) as conn:
-                trial_ids = [
-                    trial_id
-                    for phase in ("habituation", "acquisition")
-                    for trial_id in list_trial_ids_by_phase(conn, experiment_id, phase)
-                ]
-                for trial_id in trial_ids:
-                    try:
-                        context = load_export_context(conn, trial_id)
-                        row = build_trials_row(context, tempo_limite_s=limite)
-                    except ExportError as exc:
-                        pendencias.append({"trial_id": trial_id, "motivo": str(exc)})
-                        row = missing_trials_row(load_identity(conn, trial_id))
-                    rows.append((trial_id, row))
-
-            out.mkdir(parents=True, exist_ok=True)
-            for trial_id, row in rows:
-                write_csv([row], out / f"trial_{trial_id}.csv", TRIALS_CSV_ALL_COLUMNS)
-            write_csv([row for _, row in rows], out / "trials.csv", TRIALS_CSV_ALL_COLUMNS)
-
-            typer.echo(f"{len(rows)} trial(s) exportado(s) em {out / 'trials.csv'}.")
-            for pendencia in pendencias:
-                typer.echo(
-                    f"Pendência: trial #{pendencia['trial_id']}: {pendencia['motivo']}", err=True
+                outcome = export_trials_csv(
+                    conn, experiment_id, out_dir=out, tempo_limite_s=limite
                 )
-            if pendencias:
-                raise typer.Exit(code=2)
+            typer.echo(f"{outcome.count} trial(s) exportado(s) em {outcome.path}.")
+            _report(outcome)
 
     @report_app.command("probes")
     def export_probes(
@@ -92,30 +63,15 @@ def register_report_commands(report_app: typer.Typer, command_errors: Callable) 
         out: Annotated[Path, typer.Option(help="Diretório de saída.")] = Path("data/processed"),
         dsn: Annotated[str | None, typer.Option(help="DSN; padrão BARNES_DATABASE_URL.")] = None,
     ) -> None:
-        """Exporta probes.csv no esquema do laboratório (US-25/US-26)."""
+        """Exporta probes.csv (US-25) e probes_complementar.csv (palpite, US-26).
+
+        O complementar nunca entra no probes.csv, que segue só o esquema lido pelo
+        `barnes_maze.py`. Probe sem `barnes probe analyze` sai com a linha vazia no
+        complementar e um aviso; isso não muda o código de saída do probes.csv.
+        """
         with command_errors():
-            rows = []
-            pendencias = []
             with get_connection(dsn) as conn:
-                trial_ids = list_trial_ids_by_phase(conn, experiment_id, "probe")
-                for probe_number, trial_id in enumerate(trial_ids):
-                    try:
-                        context = load_export_context(conn, trial_id)
-                        row = build_probes_row(context, probe_number=probe_number)
-                    except ExportError as exc:
-                        pendencias.append({"trial_id": trial_id, "motivo": str(exc)})
-                        row = missing_probes_row(load_identity(conn, trial_id), probe_number=probe_number)
-                    rows.append((trial_id, row))
-
-            out.mkdir(parents=True, exist_ok=True)
-            for trial_id, row in rows:
-                write_csv([row], out / f"probe_{trial_id}.csv", PROBES_CSV_ALL_COLUMNS)
-            write_csv([row for _, row in rows], out / "probes.csv", PROBES_CSV_ALL_COLUMNS)
-
-            typer.echo(f"{len(rows)} probe(s) exportado(s) em {out / 'probes.csv'}.")
-            for pendencia in pendencias:
-                typer.echo(
-                    f"Pendência: trial #{pendencia['trial_id']}: {pendencia['motivo']}", err=True
-                )
-            if pendencias:
-                raise typer.Exit(code=2)
+                outcome = export_probes_csv(conn, experiment_id, out_dir=out)
+            typer.echo(f"{outcome.count} probe(s) exportado(s) em {outcome.path}.")
+            typer.echo(f"Palpites (US-26) em {outcome.path.parent / 'probes_complementar.csv'}.")
+            _report(outcome)

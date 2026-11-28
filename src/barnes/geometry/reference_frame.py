@@ -159,6 +159,51 @@ def target_hole_for_trial(geometry: MazeGeometry, *, rotation_deg: float) -> int
     return room_angle_to_hole(geometry, target_room_angle(geometry), rotation_deg=rotation_deg)
 
 
+def positions_to_room(
+    geometry: MazeGeometry,
+    rotation_deg: float,
+    x_cm: np.ndarray,
+    y_cm: np.ndarray,
+    *,
+    cm_per_px: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Converte posições da trajetória (cm, eixos da imagem) para o referencial da sala.
+
+    Mesma convenção angular de `hole_to_room_angle`: uma direção a partir do centro
+    da plataforma com ângulo de imagem φ fica, na sala, em
+    ``φ − angulo_imagem(buraco 0) + rotacao``. O resultado é cartesiano, em cm, com
+    origem no centro da plataforma, 0° (eixo +x) na posição de repouso do buraco de
+    referência e ângulos crescendo no mesmo sentido (horário na tela; y "para baixo").
+    Depois da conversão, rotas iguais na sala dão coordenadas iguais, mesmo com a
+    câmera deslocada ou girada (outra montagem, com o buraco 0 no mesmo buraco
+    físico) ou com a plataforma rotacionada (US-24 RN01).
+
+    NaN (pose ausente, US-09 RN05) continua NaN.
+
+    Args:
+        geometry: Montagem do trial (centro e buraco 0, em pixels).
+        rotation_deg: Rotação da plataforma no trial (`require_rotations`).
+        x_cm: Posições x em cm, eixos da imagem (`*_x_cm_image`).
+        y_cm: Posições y em cm, eixos da imagem (`*_y_cm_image`).
+        cm_per_px: Escala da montagem (US-02), a mesma da série.
+
+    Returns:
+        `(x_cm_room, y_cm_room)`, arrays do mesmo tamanho da entrada.
+
+    Raises:
+        ValueError: Escala não positiva ou rotação não finita.
+    """
+    if isinstance(cm_per_px, bool) or not np.isfinite(cm_per_px) or cm_per_px <= 0:
+        raise ValueError("cm_per_px deve ser um número positivo.")
+    if isinstance(rotation_deg, bool) or not np.isfinite(rotation_deg):
+        raise ValueError("A rotação da plataforma deve ser um número finito, em graus.")
+    dx = np.asarray(x_cm, dtype=float) - geometry.center_x_px * cm_per_px
+    dy = np.asarray(y_cm, dtype=float) - geometry.center_y_px * cm_per_px
+    theta = np.radians(rotation_deg - geometry.holes[0].angle_deg)
+    cos, sin = np.cos(theta), np.sin(theta)
+    return dx * cos - dy * sin, dx * sin + dy * cos
+
+
 def _hole(geometry: MazeGeometry, hole_number: int) -> Hole:
     if not (0 <= hole_number < geometry.hole_count):
         raise ValueError(

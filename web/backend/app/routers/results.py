@@ -10,6 +10,7 @@ trial, a geometria da montagem e a trajetória reduzida para o gráfico.
 from __future__ import annotations
 
 import math
+from dataclasses import asdict
 from typing import Any
 
 import numpy as np
@@ -20,9 +21,10 @@ from psycopg.rows import dict_row
 from barnes.db.calibration import require_calibration
 from barnes.db.jobs import list_jobs_for_trial
 from barnes.db.maze_configs import get_maze_config
+from barnes.db.probe import get_probe_result
 from barnes.db.trial_results import get_trial_result
 from barnes.db.trials import get_trial
-from barnes.pose.trajectory import read_trajectory
+from barnes.pose.trajectory import identity_mismatch, read_metadata, read_trajectory
 
 from ..demo_pose import is_demo_model
 from ..deps import get_db
@@ -45,8 +47,21 @@ def _clean(value: Any) -> Any:
     return value
 
 
-def _trajectory_px(path, cm_per_px: float) -> list[dict[str, float | None]]:
+TRAJECTORY_MISMATCH = (
+    "Trajetória não exibida: {motivo}. Gere a série de pose deste trial de novo (Passo 3: pose)."
+)
+
+
+def _trajectory_px(
+    path, cm_per_px: float, *, trial_id: int, content_hash: str
+) -> tuple[list[dict[str, float | None]] | None, str | None]:
+    """Pontos em px para o overlay, ou `(None, aviso)` se a série não for deste trial."""
     table = read_trajectory(path)
+    motivo = identity_mismatch(
+        read_metadata(table), trial_id=trial_id, content_hash=content_hash, cm_per_px=cm_per_px
+    )
+    if motivo is not None:
+        return None, TRAJECTORY_MISMATCH.format(motivo=motivo)
     columns = {
         name: table.column(name).to_numpy(zero_copy_only=False)
         for name in (
@@ -71,7 +86,7 @@ def _trajectory_px(path, cm_per_px: float) -> list[dict[str, float | None]]:
                 "y_px": float(y / cm_per_px) if ok else None,
             }
         )
-    return points
+    return points, None
 
 
 @router.get("/{trial_id}/results")
@@ -139,9 +154,25 @@ def get_trial_results(trial_id: int, conn: psycopg.Connection = Depends(get_db))
         cm_per_px = require_calibration(conn, stored.maze_config_id).cm_per_px
     except ValueError:  # montagem sem escala (US-02): sem trajetória em px
         cm_per_px = None
-    trajectory = None
+    # US-26: no probe, o cartão do palpite lê o resultado atual de `resultado_probe`.
+    probe = None
+    if trial["phase"] == "probe":
+        stored_probe = get_probe_result(conn, trial_id)
+        if stored_probe is not None:
+            probe = {
+                **asdict(stored_probe),
+                "calculated_at": stored_probe.calculated_at.isoformat(),
+                "fracao_tempo_regiao": stored_probe.fracao_tempo_regiao,
+            }
+
+    trajectory = trajectory_warning = None
     if cm_per_px and stored.trajectory_path and stored.trajectory_path.is_file():
-        trajectory = _trajectory_px(stored.trajectory_path, cm_per_px)
+        trajectory, trajectory_warning = _trajectory_px(
+            stored.trajectory_path,
+            cm_per_px,
+            trial_id=trial_id,
+            content_hash=stored.content_hash,
+        )
 
     return _clean(
         {
@@ -161,9 +192,11 @@ def get_trial_results(trial_id: int, conn: psycopg.Connection = Depends(get_db))
                 for job in list_jobs_for_trial(conn, trial_id)
             ],
             "results": results,
+            "probe": probe,
             "geometry": MazeGeometrySchema.model_validate(
                 geometry, from_attributes=True
             ).model_dump(),
             "trajectory": trajectory,
+            "trajectory_warning": trajectory_warning,
         }
     )

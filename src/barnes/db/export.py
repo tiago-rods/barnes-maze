@@ -153,3 +153,17 @@ def list_trial_ids_by_phase(
             (experiment_id, phase),
         )
         return [row[0] for row in cur.fetchall()]
+
+
+def get_experiment_group(conn: psycopg.Connection, experiment_id: int) -> str | None:
+    """Grupo do experimento (`experiments.group_label`), ou `None` se vazio.
+
+    Raises:
+        ExportError: Se o experimento não existir.
+    """
+    with conn.cursor() as cur:
+        cur.execute("SELECT group_label FROM experiments WHERE id = %s", (experiment_id,))
+        row = cur.fetchone()
+    if row is None:
+        raise ExportError(f"Experimento {experiment_id}: não encontrado.")
+    return row[0]

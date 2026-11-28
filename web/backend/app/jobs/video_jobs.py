@@ -25,7 +25,7 @@ def run_load_trial(
     phase: str,
     day_number: int,
     trial_number_in_day: int,
-    rotation_deg: float = 0.0,
+    rotation_deg: float,
     start_s: float | None = None,
     end_s: float | None = None,
     dsn: str | None = None,

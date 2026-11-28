@@ -22,7 +22,9 @@ class LoadTrialRequest(BaseModel):
     phase: str
     day_number: int
     trial_number_in_day: int
-    rotation_deg: float = 0.0
+    # Obrigatória (US-05): omitir dá 422. 0 = plataforma não rotacionada, escolhido
+    # explicitamente pelo operador, nunca suposto.
+    rotation_deg: float
     start_s: float | None = None
     end_s: float | None = None
 

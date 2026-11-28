@@ -21,6 +21,9 @@ erDiagram
     EXECUCAO ||--o{ CORRECAO_POSE : "review session (NOT NULL, same trial)"
     HOLE ||--o{ EVENTO_BURACO : "at"
     TRIAL_RESULT ||--o{ HOLE_VISIT : "ordered sequence of pokes"
+    TRIAL ||--o{ RESULTADO_PROBE : "probe analysis, one per execution (US-26, phase=probe)"
+    EXECUCAO ||--o| RESULTADO_PROBE : "produced (NOT NULL, same trial)"
+    TRIAL ||--o{ RESULTADO_PROBE : "historical target source (treino_trial_id, acquisition)"
     HOLE ||--o{ HOLE_VISIT : "visited in (across trials sharing its config)"
 
     USER {
@@ -166,6 +169,25 @@ erDiagram
         float route_efficiency "US-02 RN03 — caminho ideal / caminho percorrido"
         float interpolated_fraction "US-18 RN05 — fração interpolada das amostras usadas, 0..1"
     }
+    RESULTADO_PROBE {
+        int id PK
+        int trial_id FK "o probe trial; gatilho exige trials.phase = probe"
+        int execucao_id FK, UK "NOT NULL; FK composta (execucao_id, trial_id), como na 0007"
+        int treino_trial_id FK "último acquisition do mesmo experimento antes do probe (RN06)"
+        float alvo_angulo_deg_room "posição do alvo histórico na sala, 0..360"
+        int alvo_buraco_platform "buraco do PROBE nessa posição"
+        int primary_guess_buraco_platform "1ª entrada E (US-15); NULL = nada checado"
+        float primary_guess_angulo_deg_room
+        float primary_guess_t_s
+        bool correct_guess "NULL só sem palpite"
+        string regiao_tipo "quadrante"
+        float regiao_largura_graus "probe.regiao_alvo_largura_graus"
+        float tempo_regiao_s "centro_corpo no setor centrado no alvo"
+        float tempo_observado_s "tempo com pose (região + fora)"
+        int checagens_regiao
+        int checagens_total
+        datetime calculated_at
+    }
     HOLE_VISIT {
         int id PK
         int trial_result_id FK
@@ -189,6 +211,28 @@ linha com outro identificador. `metadata.run_id`, quando informado, é único po
 tipo de execução: repetir o registro dos mesmos artefatos devolve o id anterior;
 reutilizá-lo com outra proveniência é recusado. A exclusão segue a cadeia de
 posse com CASCADE, como as demais tabelas.
+
+## US-26 — análise do probe trial (migração `0015_us26_probe.sql`)
+
+`resultado_probe` guarda o palpite (`primary_guess`, `correct_guess`) e a região-alvo
+de um probe trial. É uma tabela própria porque o probe não tem as métricas de treino de
+`trial_results` (RN05): latência, erros, eficiência e estratégia ficam vazias lá, e o
+palpite não cabe em nenhuma coluna existente. Segue o padrão da 0007: uma linha por
+trial, por execução, com `execucao_id NOT NULL` e FK composta `(execucao_id, trial_id)`;
+"atual" é a linha mais recente (`db.probe.get_probe_result`).
+
+- **Marca de probe:** é `trials.phase = 'probe'` (CHECK da 0001). Nenhuma coluna nova em
+  `trials`. Um gatilho (`resultado_probe_confere_fases`) recusa resultado de probe para
+  um trial que não é probe, e um alvo histórico que não venha de um trial `acquisition`
+  do mesmo experimento.
+- **Referencial da sala:** `alvo_angulo_deg_room` vem da montagem e da rotação do
+  `treino_trial_id`, nunca da montagem do probe; `alvo_buraco_platform` é o buraco do
+  probe que ocupa essa posição, com a rotação do probe.
+- **Coerência do palpite** (`CHECK resultado_probe_palpite_coerente`): ou todos os
+  campos `primary_guess_*` e `correct_guess` são NULL (nenhum buraco checado), ou
+  nenhum é.
+- O repositório (`db.probe`) não faz commit: `barnes probe analyze` e o job web
+  `trial_metrics` gravam a execução e o resultado na mesma transação.
 
 ## US-27 — proveniência e catálogo (migração `0007_us27_proveniencia.sql`)
 

@@ -106,7 +106,7 @@ uv run barnes catalog list [--experiment-id N] [--verificar-hash] [--procurar-em
 
 ```bash
 cp .env.example .env                 # once; .env is gitignored (holds the DSN)
-docker compose up -d                 # Postgres 16 on port 5433 (BARNES_PG_PORT)
+docker compose up -d                 # Postgres 16 on 5433 (BARNES_PG_PORT) + Valkey on 6380
 uv run barnes db migrate             # dev DB `barnes`
 uv run barnes db migrate --dsn postgresql://barnes:barnes@localhost:5433/barnes_test
 ```
@@ -355,8 +355,8 @@ D-to-E path length. Numeric C2 parameters are team decisions (raio_fator 1.0, 0.
 `evento_buraco.details` (0009) stores entry evidence; processing and events share
 one transaction. Recalculation reads the trajectory and its provenance without
 opening the video. See `docs/eventos-calibracao-entrada.md` for time conventions
-and actual acceptance blockers. `longitudinal`/`report` remain empty
-`__init__.py` stubs pending their user story; `stats` has only US-23 (below).
+and actual acceptance blockers. `longitudinal` holds US-22 (learning
+curves) and US-24 (similarity, below); `stats` has US-23 (below).
 
 US-18 (`metrics/displacement.py`, `metrics/validation.py`, `cli_metrics.py`): one
 distance and one mean speed per trial from the US-09 parquet (narrowed card: no
@@ -439,6 +439,74 @@ without `method` SciPy also uses Monte Carlo, but unseeded (non-reproducible
 p-values). Don't name public functions `test_*` or classes `Test*` in `src/`: pytest
 collects them when a test module imports them.
 
+US-24 (`longitudinal/similarity.py` pure, `db/longitudinal.py`, `cli_longitudinal.py`,
+`report/similarity.py`): `barnes longitudinal similarity` is **on demand only** — a test
+(`tests/longitudinal/test_on_demand.py`) scans the imports of `src/` and `web/` and fails if
+anything but `cli_longitudinal` imports the similarity or `dtaidistance`. Don't call it from
+`metrics`/`events` or a web job. `dtaidistance` (extra `longitudinal`) is imported lazily
+inside the computation; without it the command raises `MissingLongitudinalExtraError`.
+Positions go through `geometry.reference_frame.positions_to_room` (same convention as
+`hole_to_room_angle`: room angle = image angle − image angle of hole 0 + rotation) after
+`require_rotations`. Window = S → first target entry from the latest `events enter`
+execution. Censored trials go to `trial.tempo_limite_s` and are flagged; no `events enter`
+means excluded, not censored. Resampling: N points by arc length over valid samples only,
+with gaps bridged straight (no ffill). Parameters live in `configs/default.yaml`
+`longitudinal:` (team parameters, not G3 thresholds). Outputs are files only (`matriz.csv`,
+`manifesto.json`, `heatmap.png`): no migration, nothing in the DB. Check
+`getattr(dtaidistance.dtw, "dtw_cc", None)` for the C backend; `dtw_ndim` has no such
+attribute, and the pure-Python fallback is ~1000× slower.
+
+US-26 (`metrics/phase.py`, `events/probe.py` pure, `db/probe.py`, `cli_probe.py`,
+migration `0015`): the probe mark is `trials.phase = 'probe'` (now also on
+`StoredTrial.phase`). **Isolation (RN05):** every stage that writes training metrics to
+the target asks `metrics.phase.is_training_trial` first: the web job `trial_metrics`
+(probe → latency/events/errors/efficiency/strategy/entropy all `None`, plus
+`resultado_probe`), `metrics process` (no `route_efficiency`) and strategy classification
+(CLI + job raise `TrainingMetricOnProbeError`). Unknown phase raises — never assume
+training. Don't compare with the string "probe" elsewhere. The historical target is the
+**last `acquisition` trial of the same experiment before the probe**, with ITS montagem
+and rotation (`db.probe.historical_target`), never the probe montagem's `is_target`.
+`primary_guess` = first item of the US-15 sequence (entry E, not discovery D) from the
+latest `events enter` execution, built with the historical target hole; `correct_guess`
+= same hole as `room_angle_to_hole(probe_geometry, target_angle, probe_rotation)`.
+Target region: sector of `probe.regiao_alvo_largura_graus` (90°) centred on the target,
+inclusive border, `centro_corpo` in the room frame. `resultado_probe` follows 0007 (one
+row per execution, composite FK); a trigger refuses non-probe trials. Export goes to
+`probes_complementar.csv`, never into `probes.csv`. Known gap: the US-25 `probes.csv`
+still uses the probe montagem's target and exports route efficiency for probes (not
+changed by US-26).
+
+US-29 (`report/concordancia.py` pure, `db/concordancia.py`, `cli_concordancia.py`):
+`barnes report concordancia` writes `docs/relatorio-concordancia.md` + `.json` (versioned;
+regenerate after every validation round, never edit by hand). It **compares nothing**:
+one reader per existing artifact (US-08 `avaliacao.json`, US-12/13 rounds via
+`load_saved_round`, US-15 `comparacao.json`, US-18 `correlacao.json`, US-21 `rodada.json`);
+US-16/17 have no comparison tool and are always `bloqueado`. Criteria are imported from
+the producers' constants — never duplicate them. The latest round (mtime) of each source
+wins; for US-21 only the `avaliacao` subset can approve. Missing/unreadable/incoherent
+sources are `bloqueado`, never `aprovado`; the overall status is `aprovado` only if every
+section is. When a validation tool changes its artifact format, update its reader and
+`tests/report/test_concordancia.py` (which writes rounds with the real producers).
+
+US-30 (packaging, no PyInstaller/Nuitka): the deliverable is this repo at a tagged
+commit + `uv.lock` + `scripts/instalar.ps1` (idempotent: uv, `uv sync --locked` with
+every extra in one command, `.env`, native PostgreSQL + `db migrate`, queue check, model
+zip + SHA-256) + `scripts/iniciar.ps1` (worker + uvicorn + browser) + the static front
+build. `scripts/empacotar.ps1` (team only) runs `npm ci && npm run build`, the license
+audit and zips the model; it never tags or commits. The lab has no Node: FastAPI serves
+`web/frontend/dist` (`web/backend/app/frontend.py`, `mount_frontend` registered LAST in
+`main.py`): files under dist are served, any other non-`/api` path returns `index.html`
+(SPA fallback), `/api/*` misses stay JSON 404. Keep new API routers above
+`mount_frontend(app)`. The queue server is **Valkey** (`docker-compose.yml`, service
+`valkey`, pinned tag): Redis 7.4+ is not permissively licensed, and **Garnet does not
+work with RQ** (no Redis Streams; RQ stores results in `rq:results:*` streams; tested
+28/11/2026 with `scripts/testar_fila.py`). Lab plan B: Valkey via Podman or WSL. The
+PowerShell scripts must stay Windows PowerShell 5.1-compatible and be saved as UTF-8
+**with BOM** (5.1 reads BOM-less files as ANSI and garbles accents). `docs/manual-usuario.md`
+is organized for a non-CLI operator (install → config → web wizard → reports →
+troubleshooting); all CLI detail lives in its Appendix A — when a command changes,
+update the appendix (and the matching roteiro step).
+
 US-28 (`tests/test_us28_trial_referencia.py`): regression test over a versioned
 **synthetic** video (`tests/fixtures/trial_referencia.mp4`) with a known trajectory
 injected as `PoseFrames` → `build_series`; expected values (abs. tolerance 1e-6) and
@@ -473,6 +541,27 @@ synthetic `.mp4` fixtures via `cv2.VideoWriter` instead.
 
 ## Conventions
 
+- **New logic lives in `src/barnes` as a service function; the CLI, the web routers
+  and the RQ jobs only orchestrate.** Examples: `report/export.py`
+  (`export_trials_csv`/`export_probes_csv`, also writes `probes_complementar.csv`),
+  `report/concordancia_run.py` (`build_concordance`/`write_concordance`; the web writes
+  under `data/reports/concordancia/`, never `docs/`), `longitudinal/run.py`
+  (`compute_similarity`, CLI + `jobs/similarity_jobs.py`, still on demand),
+  `report/downloads.py` (`resolve_download`: `GET /api/report/download` only serves
+  `data/processed` and `data/reports`, else 403) and `db/connection.database_status`.
+  Don't duplicate them in a router.
+- `GET /api/health` (`web/backend/app/routers/health.py`): database (with pending
+  migrations), queue ping and **live** RQ workers (heartbeat within
+  `queue.WORKER_ALIVE_S`; the worker runs with `worker_ttl=WORKER_TTL_S`, so a killed
+  worker drops out in about a minute). Never return user, password or the full URL. The
+  front polls it (`HealthProvider`/`HealthBanner`) and `JobProgress` warns about a job
+  queued > 15 s with no worker. `LoadTrialRequest.rotation_deg` has no default (omitting
+  it is a 422): the operator always states the rotation.
+- Smoke tests of the web flow must use a disposable database **and a disposable working
+  directory**: the pipeline writes `data/interim/trial_<id>.parquet` and
+  `data/processed/*.csv` relative to the cwd, so trial ids from a scratch database
+  overwrite the dev database's files with the same ids.
+
 US-22: `metrics learning-curves` reads only PostgreSQL through `db/learning.py`;
 `longitudinal/learning.py` aggregates successful trials into animal means and
 equally weighted group means with sample SD. `report/learning.py` exports
@@ -490,6 +579,10 @@ US-16/17/20 persistence and the exact descriptive aggregation convention.
   instead of bare `Exception`.
 - No GPL/AGPL dependencies anywhere in the main dependency group — this is
   an explicit distribution constraint (see comments in `pyproject.toml`).
+  Main deps are BSD/MIT/Apache-2.0 with **declared** exceptions only: psycopg
+  (LGPL-3.0, used unmodified) and MPL-2.0 (`tqdm`, `certifi`). Any new non-permissive
+  license needs a declared exception in `docs/licencas.md` (regenerate it with
+  `uv run --no-sync python scripts/auditar_licencas.py` after changing `uv.lock`).
   This is why `scipy`/`scikit-learn` are used instead of `pingouin` (GPL-3),
   and why adopting YOLO-pose (AGPL) instead of SLEAP would need to be the
   client's decision, not the team's.

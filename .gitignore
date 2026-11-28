@@ -45,3 +45,6 @@ docs/decisoes-sem-laboratorio.md
 # Testes e análise estática
 .pytest_cache/
 .ruff_cache/
+
+# Pacote de entrega gerado por scripts/empacotar.ps1 (US-30)
+pacote/

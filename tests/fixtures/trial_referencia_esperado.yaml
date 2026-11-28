@@ -34,6 +34,9 @@ limiares_teste:
     criterio: qualquer_buraco_incorreto
   trial:
     tempo_limite_s: 10.0
+  probe:
+    regiao_alvo_tipo: quadrante
+    regiao_alvo_largura_graus: 90
 
 pose:
   cobertura: 1.0
@@ -122,6 +125,24 @@ eficiencia_rota:
   release_t_s: 0.0
   release_center_distance_cm: 0.0
   distancia_minima_cm: 27.16615541441225
+
+# US-26 (events.probe): o mesmo vídeo lido como probe sintético. Alvo histórico = alvo da
+# montagem com rotação 0 (0° na sala, buraco 0). Primeiro buraco checado = buraco 2 (90°):
+# palpite errado. Quadrante-alvo = [-45°, 45°] na sala. Na rota buraco 2 → alvo, o
+# centro do corpo entra no quadrante no meio do trecho (i = 20 de 40, exatamente 45°,
+# fronteira inclusiva): 21 amostras + 15 no alvo = 36 × 0,05 s = 1,8 s de 4,3 s.
+# Checagens: buraco 2 (fora) e buraco 0 (dentro) = 1 de 2.
+probe:
+  primary_guess_buraco_platform: 2
+  primary_guess_angulo_deg_room: 90.0
+  correct_guess: false
+  alvo_buraco_platform: 0
+  alvo_angulo_deg_room: 0.0
+  tempo_regiao_s: 1.8
+  tempo_fora_s: 2.5
+  fracao_regiao: 0.41860465116279066
+  checagens_regiao: 1
+  checagens_total: 2
 
 tolerancia_absoluta: 1.0e-6
 

@@ -16,10 +16,43 @@ export interface VisitReportItem {
   alvo: boolean
 }
 
+/**
+ * Resultado atual da análise do probe (US-26, tabela `resultado_probe`), no
+ * referencial da sala. O alvo é o histórico (último treino), não o da montagem.
+ */
+export interface ProbeResult {
+  trial_id: number
+  execucao_id: number
+  treino_trial_id: number
+  alvo_angulo_deg_room: number
+  alvo_buraco_platform: number
+  primary_guess_buraco_platform: number | null
+  primary_guess_angulo_deg_room: number | null
+  primary_guess_t_s: number | null
+  correct_guess: boolean | null
+  regiao_tipo: string
+  regiao_largura_graus: number
+  tempo_regiao_s: number
+  tempo_observado_s: number
+  fracao_tempo_regiao: number | null
+  checagens_regiao: number
+  checagens_total: number
+  calculated_at: string
+}
+
+/** Bloco do probe no relatório do job (motivo quando a análise não pôde ser feita). */
+export interface ProbeReportBlock {
+  disponivel: boolean
+  motivo?: string
+}
+
 /** Relatório gravado pelo job de métricas consolidadas (`execucao.metadata.metricas_trial`). */
 export interface TrialMetricsReport {
   model_id: string | null
-  target_hole_number_platform: number
+  /** Fase do trial; num probe as métricas de treino ao alvo vêm vazias (US-26 RN05). */
+  fase?: string
+  target_hole_number_platform: number | null
+  probe?: ProbeReportBlock | null
   latencias: {
     primary_latency: number | null
     primary_distance: number | null
@@ -32,7 +65,7 @@ export interface TrialMetricsReport {
     primary_errors: number | null
     total_errors: number | null
     primary_censurado: boolean | null
-    criterio: string
+    criterio: string | null
   }
   deslocamento: {
     distance_cm: number | null
@@ -98,8 +131,12 @@ export interface TrialResults {
   is_demo: boolean
   jobs: Job[]
   results: TrialResultRow | null
+  /** Só para trials de probe já analisados; `null` nos demais. */
+  probe: ProbeResult | null
   geometry: MazeGeometry
   trajectory: TrajectoryPoint[] | null
+  /** Por que a série não foi exibida (ex.: gerada a partir de outro vídeo). */
+  trajectory_warning: string | null
 }
 
 export function getTrialResults(trialId: number) {

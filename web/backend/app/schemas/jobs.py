@@ -18,6 +18,7 @@ JobKind = Literal[
     "metrics_displacement",
     "strategy_classify",
     "trial_metrics",
+    "similarity",
 ]
 JobStatus = Literal["queued", "started", "finished", "failed"]
 

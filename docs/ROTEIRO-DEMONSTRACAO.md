@@ -93,14 +93,17 @@ perde o contraste. O esperado aqui é a lista vazia:
 git status --short
 ```
 
-Suba o Postgres e instale as dependências. O extra `anotacao` (leitor do
-projeto do SLEAP, US-06) é necessário para que nenhum teste fique pulado na B.1:
+Suba o Postgres e a fila (Valkey) e instale as dependências. Os extras `anotacao`
+(leitor do projeto do SLEAP, US-06), `web` e `longitudinal` são necessários para
+que nenhum teste fique pulado na B.1. Todos num comando só: um `uv sync` sem um
+extra o desinstala. O `--remove-orphans` remove o serviço `redis` antigo, trocado
+pelo `valkey` na US-30:
 
 ```powershell
-docker compose up -d
+docker compose up -d --remove-orphans
 ```
 ```powershell
-uv sync --system-certs --extra anotacao
+uv sync --system-certs --extra anotacao --extra web --extra longitudinal
 ```
 
 ### A.2 Banco de demonstração limpo
@@ -1857,6 +1860,208 @@ uv run pytest tests/test_us28_trial_referencia.py -q
 **Cenário 3 — atualização legítima do esperado.** É regra de processo: o commit que muda
 o YAML diz qual métrica mudou, por quê e qual decisão motivou a mudança (README, seção
 US-28). Exemplo real: a integração da US-18 acrescentou a seção `deslocamento` ao esperado.
+
+### B.19 US-24 — Similaridade de trajetórias (sob demanda)
+
+O que dizer antes: a comparação de rotas entre trials é uma **análise sob demanda**.
+Nenhum passo anterior a calculou, nem o assistente web. Ela leva as trajetórias ao
+referencial da sala, reamostra com 100 pontos da soltura à entrada no alvo e devolve
+uma matriz DTW em cm (`docs/definicoes-metricas.md`, "Similaridade de trajetórias";
+decisões em `docs/decisoes-sem-laboratorio.md` §18).
+
+O extra precisa estar instalado com os demais da máquina:
+
+```powershell
+uv sync --extra anotacao --extra web --extra longitudinal
+```
+
+**Rotação ausente recusa a rodada inteira** (US-05). Apague a rotação do `$t2`, rode, e
+devolva os 90° da B.7. O esperado é um erro que cita o `#<t2>` e o `barnes trial
+set-rotation`:
+
+```powershell
+docker exec barnes-maze-postgres-1 psql -U barnes -d barnes_demo -c "UPDATE trials SET rotation_deg = NULL WHERE id = $t2"
+```
+```powershell
+uv run barnes longitudinal similarity --experiment-id $exp
+```
+```powershell
+uv run barnes trial set-rotation $t2 90
+```
+
+**Exclusões com motivo.** Na demonstração só o trial completo (`$tc`) tem série de
+pose. Os outros trials do experimento ficam de fora com o motivo ("gere a série com
+`barnes pose series` primeiro"). Como sobra um trial só, o comando para e lista as
+exclusões, sem matriz:
+
+```powershell
+uv run barnes longitudinal similarity --experiment-id $exp
+```
+
+**A matriz, a invariância à rotação e o desempenho** ficam nos testes, com trajetórias
+sintéticas: idênticas dão 0, deslocadas crescem com o deslocamento, invertidas ficam
+longe, a mesma rota com a plataforma rotacionada e a câmera deslocada dá 0, e 50
+trajetórias de 180 s saem em menos de 1 s. Os testes também conferem que nenhum
+módulo do pipeline importa a similaridade:
+
+```powershell
+uv run pytest tests/longitudinal tests/geometry/test_reference_frame.py tests/db/test_longitudinal.py -v
+```
+
+O que mostrar no documento: o `manifesto.json` de uma rodada (gerado pelo teste da CLI)
+traz os parâmetros, os trials, a janela, a censura e os excluídos com o motivo.
+
+### B.20 US-26 — Probe trial: palpite e tempo na região do alvo
+
+O que dizer antes: no probe não há alvo a alcançar. O software marca o trial como probe
+(`trials.phase`), **não** calcula as métricas de treino (latência, erros, eficiência,
+estratégia) e mede outra coisa: o primeiro buraco em que o animal entrou
+(`primary_guess`), se ele está na posição do alvo **treinado** (`correct_guess`) e o tempo
+no quadrante desse alvo. O alvo vem do último treino do animal, no referencial da sala,
+nunca da montagem do probe (`docs/definicoes-metricas.md`, "Probe trial"; decisões em
+`docs/decisoes-sem-laboratorio.md` §19).
+
+A migração `0015` precisa estar aplicada no banco da demonstração:
+
+```powershell
+uv run barnes db migrate
+```
+
+**A análise só vale para probe.** O trial completo da demonstração (`$tc`) é de
+aquisição, então o comando recusa e explica por quê:
+
+```powershell
+uv run barnes probe analyze --trial $tc
+```
+
+**A fase fica visível no catálogo** (coluna da fase):
+
+```powershell
+uv run barnes catalog list --experiment-id $exp
+```
+
+**Palpite certo e errado, isolamento, tempo na região e as recusas** ficam nos testes,
+com montagens sintéticas em que o treino e o probe têm rotações diferentes. O mesmo
+buraco que seria "certo" pelo índice ou pelo alvo marcado na montagem do probe sai
+errado no referencial da sala. O vídeo de referência da US-28 também é lido como probe:
+
+```powershell
+uv run pytest tests/events/test_probe.py tests/test_cli_probe.py tests/db/test_probe.py tests/web/test_trial_metrics_probe.py tests/metrics/test_phase.py tests/test_us28_trial_referencia.py -v
+```
+
+O que dizer sobre o assistente web: num trial de probe, a tela de resultados mostra o
+palpite, o acerto e o tempo na região no lugar de latência e erros. Os vídeos da
+demonstração não incluem um probe com pose, então essa tela não é mostrada aqui.
+
+### B.21 US-29 — Relatório de concordância humano-máquina
+
+O que dizer antes: este é o documento que vai junto da ata de aceite. Ele junta as
+comparações com a anotação manual de todas as histórias e não faz nenhuma comparação
+nova. Sem anotação do laboratório, o resultado esperado é **tudo bloqueado**, e o
+relatório diz isso em vez de aprovar por omissão.
+
+Gere o relatório para uma pasta da demonstração, sem sobrescrever o de `docs/`:
+
+```powershell
+uv run barnes report concordancia --saida data\demo_concordancia\relatorio.md
+```
+
+O que mostrar no arquivo:
+
+- as declarações do topo (versão das definições, G3 não fechado, nenhum limiar
+  calibrado contra anotação humana);
+- a tabela com as oito validações, cada uma com critério, valor, diferença e status;
+- que as rodadas bloqueadas da demonstração (B.16, B.17) ficaram em pastas
+  `data\demo_*`, fora do layout padrão que o relatório lê (`data/`): por isso todas as
+  seções saem "nenhuma rodada", e o status geral sai bloqueado;
+- a seção de fps variável e a tabela de revisão da equipe no fim.
+
+**Aprovado, reprovado com a diferença e fps variável** ficam nos testes, com rodadas
+sintéticas gravadas pelas próprias ferramentas de cada história:
+
+```powershell
+uv run pytest tests/report/test_concordancia.py -v
+```
+
+### B.22 US-30 — Instalação, assistente sem Node e licenças
+
+O que dizer antes: o pacote de entrega não é um executável. É o repositório num commit
+marcado, com o `uv.lock`, os scripts de instalação, o assistente web já construído e o
+modelo em zip com hash. No laboratório não há Node nem Docker: o PostgreSQL é nativo e a
+fila é o Valkey. O manual foi reorganizado para quem não usa a linha de comando
+(`docs/manual-usuario.md`; a linha de comando ficou no Apêndice A).
+
+**O instalador em simulação** mostra cada passo com OK ou ATENÇÃO, sem instalar nada:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\instalar.ps1 -DryRun
+```
+
+**A fila funciona com o RQ** (o mesmo teste que mostrou que o Garnet não funciona):
+
+```powershell
+uv run --no-sync python scripts\testar_fila.py redis://localhost:6380/15
+```
+
+**O assistente sem Node.** Com o front construído (`cd web\frontend; npm run build`, uma vez, na
+máquina da equipe), a própria API entrega a página. Feche o `npm run dev`, se estiver
+aberto, e:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\iniciar.ps1 -DryRun
+```
+
+Sem o `-DryRun`, abrem as janelas do worker e do servidor e o navegador em
+`http://127.0.0.1:8000/`. As rotas do React (`/dashboard`, `/trials/<id>`) e a API
+(`/api/...`) funcionam pela mesma porta.
+
+**As licenças:** abra `docs/licencas.md` e mostre o resumo (psycopg LGPL declarado,
+Redis trocado pelo Valkey, PySide6 fora, SLEAP-NN BSD-3, YOLO/AGPL não usado, Docker
+Desktop fora do laboratório) e a tabela "Licenças para revisão".
+
+O que dizer sobre a pendência: a instalação do zero por alguém do laboratório numa
+máquina limpa não foi feita (sem contato). O procedimento substituto da equipe está no
+manual, §1.6, e o exemplo usa o modo demonstração, porque não há modelo de pose real.
+
+```powershell
+uv run pytest tests/web/test_frontend_static.py -v
+```
+
+### B.23 Assistente web: fluxo completo no modo demonstração
+
+O que dizer antes: o mesmo pipeline da linha de comando, operado pelo navegador. Abra
+com `scripts\iniciar.ps1` (B.22) e siga, mostrando cada tela:
+
+1. **Faixa de saúde:** sem faixa vermelha no topo, banco, fila e worker estão de pé
+   (`http://127.0.0.1:8000/api/health` mostra o detalhe).
+2. **Passo 1:** escolha um vídeo e crie um experimento com animal e **Grupo = WT**.
+3. **Rotação obrigatória:** o campo começa vazio e **Continuar** fica desabilitado. Clique
+   em **Plataforma não rotacionada (0°)**.
+4. **Passo 2:** montagem (detectar borda e buracos, alvo) e escala (dois segmentos).
+   **Criar trial**.
+5. **Passo 3:** **Rodar demonstração** (trajetória sintética). Os resultados se
+   atualizam sozinhos até as métricas.
+6. **Corrigir rotação:** na tela de resultados, **Corrigir rotação**, informe 0 e
+   **Salvar e reprocessar**: eventos e métricas rodam de novo.
+7. **Probe:** carregue outro vídeo com Fase = `probe`, rode a demonstração e mostre o
+   cartão do palpite no lugar de latência e erros.
+8. **Dashboard → Exportar:** `trials.csv` e `probes.csv`, com um link por arquivo, o
+   `probes_complementar.csv` e as pendências. Abra o `trials.csv`: a coluna `group` é
+   `WT`.
+9. **Dashboard → Similaridade:** com dois trials de aquisição processados, **Calcular
+   similaridade** mostra o heatmap, os links e os excluídos.
+10. **Dashboard → Concordância:** **Gerar relatório de concordância** sai **bloqueado**
+    (sem anotação manual), gravado em `data\reports\concordancia\`.
+11. **Falhas visíveis:** feche a janela do worker e espere cerca de 1 minuto: a faixa
+    vermelha aparece, e um job novo avisa que não há worker. Um download fora dos
+    relatórios é recusado:
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}" "http://127.0.0.1:8000/api/report/download?path=.env"
+```
+
+O esperado é `403`. O mesmo roteiro foi rodado de forma automatizada pela API, num banco
+descartável, em 28/11/2026 (15/15 passos OK).
 
 ## Parte C — Encerramento
 

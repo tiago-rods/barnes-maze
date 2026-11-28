@@ -18,12 +18,13 @@ from web.backend.app.jobs import (  # noqa: F401  (necessário para desserializa
     events_jobs,
     metrics_jobs,
     pose_jobs,
+    similarity_jobs,
     strategy_jobs,
     trial_metrics_jobs,
     video_jobs,
 )
-from web.backend.app.queue import redis_conn
+from web.backend.app.queue import WORKER_TTL_S, redis_conn
 
 if __name__ == "__main__":
-    worker = SimpleWorker(["default"], connection=redis_conn)
+    worker = SimpleWorker(["default"], connection=redis_conn, worker_ttl=WORKER_TTL_S)
     worker.work()

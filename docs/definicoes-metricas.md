@@ -52,6 +52,7 @@ código. Ele é a fonte dos valores de `configs/default.yaml`.
 | 11b | Estratégia — mínimo de buracos para "serial" | `estrategia.serial_min_buracos` | 2 | C4 (US-20) | decisão da equipe (sem G3), §10 |
 | 12 | Tempo limite do trial | `trial.tempo_limite_s` | 180 s | B5 | decisão da equipe (sem G3), §6 |
 | 13 | Frequência esperada mínima para o qui-quadrado (US-23) | `estatistica.frequencia_esperada_minima` | — (`null`) | estatístico · B1 | **pendente**: sem valor, o teste não é escolhido |
+| 14 | Região-alvo do probe (US-26) | `probe.regiao_alvo_tipo` / `probe.regiao_alvo_largura_graus` | quadrante, 90° | B7 · RN04 | decisão da equipe (sem G3), §19 |
 
 As seções (§) da coluna Status são de `decisoes-sem-laboratorio.md`.
 
@@ -341,6 +342,132 @@ nunca descartado — exportado como `primary_event` e `total_event`.
 >   trazem a tabela completa, o teste, a estatística, os graus de liberdade, o valor-p,
 >   as frequências esperadas e a justificativa. Valor-p alto é resultado válido (RN05).
 
+### Similaridade de trajetórias
+
+> **US-24 — nota de implementação, não é a definição do laboratório
+> (`barnes.longitudinal.similarity`, `barnes longitudinal similarity`,
+> `tests/longitudinal/`).** Parâmetros da equipe na seção `longitudinal` de
+> `configs/default.yaml`, que não são limiares do G3; decisões em
+> [`decisoes-sem-laboratorio.md`](decisoes-sem-laboratorio.md) §18.
+>
+> - **Método (SCRUM-274): DTW 2D** (`dtaidistance.dtw_ndim`, Apache-2.0, extra
+>   `longitudinal`). O custo por ponto é a distância euclidiana, e o resultado sai em
+>   cm. Motivos: o DTW alinha trechos percorridos em ritmos diferentes, que é o caso de
+>   um animal que repete o caminho mais rápido ou mais devagar. O dtaidistance tem
+>   extensão em C (50 × 50 trajetórias em ~0,3 s). E o DTW soma todos os desvios, em
+>   vez de só o maior, então um único desvio pontual de pose não domina o valor. A
+>   **distância de Fréchet** discreta (`similaritymeasures`, MIT, no mesmo extra) fica
+>   como alternativa documentada, sem implementação: em Python ela custa O(n²) por par,
+>   sem C, e depende do maior desvio, o que a torna mais sensível a um erro de pose
+>   isolado.
+> - **Referencial da sala** (RN04): antes de comparar, cada posição do centro do corpo
+>   passa por `geometry.reference_frame.positions_to_room`, com a montagem, a escala e a
+>   rotação do trial (`require_rotations`: trial sem rotação recusa a rodada inteira). A
+>   convenção é a dos buracos (§6.3): origem no centro da plataforma, 0° no buraco de
+>   referência em repouso. Rotas iguais na sala dão a mesma trajetória, mesmo com a
+>   câmera deslocada ou a plataforma rotacionada.
+> - **Janela**: de S até a **entrada no buraco-alvo** (E, a primeira entrada no alvo
+>   na execução `events enter` mais recente). Trial censurado (sem E até o tempo limite,
+>   ou E depois dele) vai até `trial.tempo_limite_s` e fica marcado no manifesto
+>   (`censurado`, `janela_motivo`). Trial sem `events enter` executado é **excluído**:
+>   não se sabe onde a janela termina, e isso não é censura (como na US-16).
+>   `janela: trial_inteiro` compara até o tempo limite, sem olhar E.
+> - **Reamostragem** (RN02, SCRUM-275): N = 100 pontos igualmente espaçados ao longo do
+>   caminho percorrido (comprimento de arco), só com amostras válidas. Uma lacuna de
+>   pose fica ligada em linha reta entre a última amostra antes dela e a primeira
+>   depois, como na distância da US-16; nunca se repete a posição anterior (sem ffill).
+>   Reamostrar pelo caminho, e não pelo tempo, tira da comparação o tempo parado e a
+>   velocidade: o DTW compara a **forma** da rota. Duração e velocidade já são medidas
+>   pelas US-16/18.
+> - **Banda de Sakoe–Chiba**: `null` (alinhamento livre). Se definida, é o deslocamento
+>   máximo entre índices das duas séries reamostradas, em pontos.
+> - **Exclusões** (RN04 e Cenário 3 da versão do CARDS): qualidade de pose `insuficiente`
+>   (VIEW `qualidade_pose`), série que não passa nas checagens de
+>   `load_trajectory_inputs`, janela indefinida ou sem amostra válida. Cada exclusão vai
+>   para o manifesto com o motivo. Qualidade `revisao_pendente` ou não avaliada entra,
+>   com aviso.
+> - **Saída** (RN03, SCRUM-277): `data/reports/similarity/similarity-<id>/` com
+>   `matriz.csv` (simétrica, diagonal 0, cm), `manifesto.json` (parâmetros, tempo
+>   limite, trials com animal, sessão, rotação, sha256 e execução de cada trajetória,
+>   janela, censura, exclusões, backend do DTW, tempo de cálculo, commit/dirty e
+>   `versao_definicoes`) e `heatmap.png`. **Nada vai para o banco** (sem migração).
+> - **Sob demanda** (RN05, SCRUM-278): só `barnes longitudinal similarity` calcula. Um
+>   teste varre os imports de `src/` e `web/` e falha se o pipeline por trial (incluindo
+>   o job web `trial_metrics`) importar a similaridade ou o dtaidistance. O import do
+>   dtaidistance é tardio: importar a CLI não o carrega, e sem o extra a mensagem diz
+>   como instalá-lo.
+> - **Desempenho** (SCRUM-280), medido em 27/11/2026 (Windows, dtaidistance 2.5.1 com a
+>   extensão em C): 50 trajetórias sintéticas de 180 s a 25 fps (4.500 amostras cada),
+>   N = 100, matriz 50 × 50 com reamostragem em **~0,3 s**. Sem a extensão em C, o mesmo
+>   cálculo levou ~80 s em Python puro; o manifesto registra o backend usado. Não há
+>   conjunto real de trials com pose para medir.
+> - **Card × Jira:** o `docs/CARDS.md` ainda descreve a versão antiga (distância entre
+>   trials **consecutivos** do mesmo animal e curva ao longo das sessões). Esta
+>   implementação segue a SCRUM-273 do Jira (matriz entre todos os pares, sob demanda).
+>   Na matriz de um animal, ordenada por sessão, os pares consecutivos são a primeira
+>   diagonal acima da principal. A curva ao longo das sessões não é desenhada.
+
+### Probe trial: palpite e região-alvo
+
+> **US-26 — nota de implementação, não é a definição do laboratório
+> (`barnes.events.probe`, `barnes.db.probe`, `barnes probe analyze`, tabela
+> `resultado_probe` da migração 0015).** Decisões da equipe em
+> [`decisoes-sem-laboratorio.md`](decisoes-sem-laboratorio.md) §19; seção `probe` de
+> `configs/default.yaml`.
+>
+> - **Marca de probe** (RN05, SCRUM-292): `trials.phase = 'probe'`, que já existia
+>   (0001). O catálogo (`barnes catalog list`) e a exportação (`probes.csv` × `trials.csv`)
+>   já separavam as fases; um teste confere.
+> - **Isolamento** (RN05, SCRUM-297/298): a guarda central é
+>   `barnes.metrics.phase.is_training_trial`. Num probe **não** são calculadas a latência e
+>   os eventos S→D/S→E (US-16), os erros (US-17), a eficiência de rota (US-19 e a da
+>   US-02 no `metrics process`), a estratégia e a entropia (US-20). Ficam vazias. Valem em
+>   qualquer fase a distância e a velocidade (US-18) e os eventos por buraco (US-11/13),
+>   que são a entrada da análise. Aplicada no job web `trial_metrics` (que antes gravava
+>   latência e erros em qualquer fase), no `metrics process` e na classificação de
+>   estratégia (CLI e job), que recusa o probe.
+> - **Alvo histórico** (RN06, SCRUM-294): o alvo do **último trial `acquisition`** do mesmo
+>   experimento antes do probe, na ordem `(day_number, trial_number_in_day)`. A posição na
+>   sala vem da montagem e da rotação **desse** trial: o buraco que ocupava o alvo nele
+>   (`target_hole_for_trial`), convertido com `hole_to_room_angle`. Nunca o alvo marcado na
+>   montagem do probe nem um valor fixo; se a montagem do probe marca outro buraco, a
+>   análise avisa. Sem treino anterior: recusa (`ProbeAnalysisError`). Sem rotação do
+>   treino ou do probe: recusa (`MissingRotationError`).
+> - **primary_guess** (RN02, SCRUM-293): o primeiro buraco **checado**, isto é, o 1º item
+>   da sequência da US-15 (checagem = entrada E, não descoberta D), da execução
+>   `events enter` mais recente. Sem nenhuma checagem, não há palpite.
+> - **correct_guess** (RN03, SCRUM-295): o buraco do palpite é o buraco que, no probe,
+>   ocupa a posição do alvo histórico na sala (`room_angle_to_hole` com a montagem e a
+>   rotação do probe). É a regra que o projeto já usa para casar ângulo e buraco: o de
+>   menor distância angular, ou seja, dentro de meia separação entre buracos. Sem palpite,
+>   `correct_guess` fica vazio: não é acerto nem erro.
+> - **Região-alvo** (RN04, SCRUM-296): setor da plataforma centrado no alvo histórico, com
+>   `probe.regiao_alvo_largura_graus = 90` (o quadrante-alvo). Uma posição está na região
+>   se a distância angular circular até o alvo, no referencial da sala, for ≤ 45°
+>   (fronteira inclusiva dos dois lados). **Tempo na região**: soma, sobre as amostras
+>   com o `centro_corpo` dentro do setor, do intervalo até a amostra seguinte (a última
+>   recebe o passo mediano); amostra sem pose não conta em região nenhuma, e a do centro
+>   exato da plataforma conta como fora. Sai junto a fração do tempo com pose (o acaso é
+>   largura ÷ 360 = 25%) e, com 90°, o tempo em cada quadrante (alvo, horário, oposto,
+>   anti-horário; meio-abertos, então só uma amostra exatamente em +45° difere da
+>   região). **Checagens na região**: itens da sequência (entradas E) em buracos dentro do
+>   setor. A janela é o intervalo útil inteiro do probe.
+> - **Persistência** (SCRUM-299): `resultado_probe`, uma linha por execução (FK composta
+>   com `execucao`, como na 0007), com alvo, palpite, acerto, tempo, checagens e a região
+>   usada; um gatilho recusa resultado para trial que não é probe. Exportação em
+>   `probes_complementar.csv` (`barnes report probes`), nunca dentro do `probes.csv`.
+> - **Validação** (SCRUM-300): só sintética. O vídeo de referência da US-28, lido como
+>   probe com o alvo da própria montagem: palpite = buraco 2 (90°), errado; 1,8 s de
+>   4,3 s no quadrante-alvo; 1 de 2 checagens na região. Os testes unitários cobrem
+>   palpite certo e errado com rotação **diferente** entre treino e probe, isolamento,
+>   tempo na região, sem treino anterior e rotação ausente. Não há probe real anotado.
+> - **Card × Jira:** o `docs/CARDS.md` traz a versão antiga (correlação da ordem de
+>   checagem com alvos de vários trials anteriores). Esta implementação segue a SCRUM-291
+>   do Jira (primary_guess, correct_guess e tempo no quadrante). A RN01 do Jira fala em
+>   "bandeja fechada", e o §11 das decisões diz que no LNBio nenhum buraco é fechado (a
+>   plataforma só é limpa). Para o cálculo não faz diferença: a região é definida só pela
+>   posição na sala.
+
 ## 3. Protocolo de referência
 
 | | |
@@ -504,6 +631,46 @@ rodadas em ordem cronológica. A US-29 consome os `rodada.json`.
 `estrategia_manual` pode ser `espacial|spatial`, `serial` ou `aleatoria|aleatória|random`.
 O observador classifica sem ver a saída da regra, usando o critério da seção
 "Estratégias".
+
+### 4.5 Relatório de concordância humano-máquina (US-29)
+
+`barnes report concordancia` gera [`relatorio-concordancia.md`](relatorio-concordancia.md)
+(e o `.json` ao lado), que é o documento de apoio à ata de aceite (RN05 do card no
+Jira). Ele **não faz nenhuma comparação**: só lê as rodadas que as outras histórias já
+gravaram em `data/` (RN01) e as apresenta no mesmo formato (métrica, critério, valor
+obtido, diferença e status). Convenções da implementação (`barnes.report.concordancia`):
+
+- **Fontes:** US-08 (`data/pose/evaluations/*/avaliacao.json`), US-12/13
+  (`data/calibration/events/*.json`, lidas e validadas por `load_saved_round`), US-15
+  (`data/events/sequence-*/comparacao.json`), US-18
+  (`data/validation/distance/distance-*/correlacao.json`) e US-21
+  (`data/validation/strategy/agreement-*/rodada.json`). US-16 e US-17 não têm ferramenta
+  de comparação: saem como "comparação não realizada", com a causa (§4.0).
+- **Critérios:** importados das constantes do código, sem cópia: 0,5 corpo
+  (`MAX_BODY_FRACTION`), 0,5 s e 0,3 s (`TOLERANCES_SECONDS`), 0,95
+  (`SEQUENCE_AGREEMENT_THRESHOLD`, `R_THRESHOLD`) e 0,70 (`KAPPA_THRESHOLD`). US-16/17
+  citam o texto do CARDS (≤ 1 s, ≤ 1 erro), que não tem constante porque não há
+  ferramenta. Nenhum limiar novo no YAML.
+- **Rodada que vale:** a mais recente de cada fonte (data do arquivo). Uma reprovação nova
+  não fica escondida atrás de uma aprovação antiga. Na US-21, só a rodada do subconjunto
+  de **avaliação** pode aprovar; rodadas de calibração deixam a seção pendente.
+- **Status:** `aprovado` só com uma comparação real aprovada; `pendente` quando houve
+  comparação e ela reprovou (sai o valor e a diferença para o critério); `bloqueado`
+  sem referência humana ou sem rodada. Fonte ausente, ilegível ou incoerente sai
+  `bloqueado`, **nunca** `aprovado`. O status geral só é aprovado com todas as seções
+  aprovadas, então, enquanto US-16/17 não tiverem ferramenta, ele não sai aprovado.
+- **fps variável** (RN03): os trials que entraram em alguma comparação são cruzados com
+  `trials.fps_is_variable` e listados à parte, com a ressalva de que as tolerâncias
+  pressupõem fps constante. Sem trial comparado, o banco não é consultado.
+- **Estado em 28/11/2026:** todas as oito seções **bloqueadas** (nenhuma rodada de
+  validação registrada; §4.0) e status geral bloqueado. É o resultado honesto, não uma
+  falha do relatório.
+- **Revisão com a equipe (SCRUM-308):** passo de pessoas, não de código. Antes de anexar
+  o relatório à ata, a equipe revisa cada seção e preenche a tabela de revisão no fim do
+  relatório.
+- **Card × Jira:** o CARDS.md lista também cobertura de pose ≥ 0,98 e a comparação de
+  hazard ratios da US-25. O relatório segue as oito validações da SCRUM-301; a
+  comparação de hazard ratios aparece nas declarações como não feita (§5.1).
 
 ## 5. Aceite
 

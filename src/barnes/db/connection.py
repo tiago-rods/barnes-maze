@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 import psycopg
@@ -137,3 +138,49 @@ def apply_migrations(
         newly_applied.append(migration_file.name)
 
     return newly_applied
+
+
+@dataclass(frozen=True)
+class DatabaseStatus:
+    """Saúde do banco para `GET /api/health` (nunca traz usuário nem senha).
+
+    Attributes:
+        ok: A conexão abriu e todas as migrações estão aplicadas.
+        detail: Mensagem curta para o operador.
+        pending_migrations: Arquivos de `database/migrations/` ainda não aplicados.
+    """
+
+    ok: bool
+    detail: str
+    pending_migrations: tuple[str, ...] = ()
+
+
+def database_status(
+    dsn: str | None = None, migrations_dir: Path = MIGRATIONS_DIR
+) -> DatabaseStatus:
+    """Confere a conexão e as migrações pendentes, só lendo (não cria nem aplica nada)."""
+    try:
+        with get_connection(dsn) as conn:
+            exists = conn.execute(
+                "SELECT to_regclass('public.schema_migrations') IS NOT NULL"
+            ).fetchone()[0]
+            applied = (
+                {row[0] for row in conn.execute("SELECT filename FROM schema_migrations")}
+                if exists
+                else set()
+            )
+    except DatabaseConfigError as exc:
+        return DatabaseStatus(ok=False, detail=str(exc))
+    except psycopg.Error:
+        return DatabaseStatus(ok=False, detail="Erro no banco de dados ao conferir a saúde.")
+    pending = tuple(sorted(f.name for f in migrations_dir.glob("*.sql") if f.name not in applied))
+    if pending:
+        return DatabaseStatus(
+            ok=False,
+            detail=(
+                f"{len(pending)} migração(ões) pendente(s): rode `barnes db migrate` "
+                "(ou reinicie o servidor web, que aplica ao abrir)."
+            ),
+            pending_migrations=pending,
+        )
+    return DatabaseStatus(ok=True, detail="Banco conectado e atualizado.")
