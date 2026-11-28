@@ -20,6 +20,7 @@ import numpy as np
 import psycopg
 import typer
 
+from barnes.cli_concordancia import register_concordance_commands
 from barnes.cli_events import register_event_commands
 from barnes.cli_learning import register_learning_commands
 from barnes.cli_longitudinal import register_longitudinal_commands
@@ -1931,6 +1932,7 @@ register_metric_commands(metrics_app, _command_errors)
 register_learning_commands(metrics_app, _command_errors)
 register_strategy_commands(strategy_app, _command_errors)
 register_report_commands(report_app, _command_errors)
+register_concordance_commands(report_app, _command_errors)
 register_stats_commands(stats_app, _command_errors)
 register_longitudinal_commands(longitudinal_app, _command_errors)
 register_probe_commands(probe_app, _command_errors)

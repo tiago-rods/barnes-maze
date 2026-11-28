@@ -476,6 +476,18 @@ row per execution, composite FK); a trigger refuses non-probe trials. Export goe
 still uses the probe montagem's target and exports route efficiency for probes (not
 changed by US-26).
 
+US-29 (`report/concordancia.py` pure, `db/concordancia.py`, `cli_concordancia.py`):
+`barnes report concordancia` writes `docs/relatorio-concordancia.md` + `.json` (versioned;
+regenerate after every validation round, never edit by hand). It **compares nothing**:
+one reader per existing artifact (US-08 `avaliacao.json`, US-12/13 rounds via
+`load_saved_round`, US-15 `comparacao.json`, US-18 `correlacao.json`, US-21 `rodada.json`);
+US-16/17 have no comparison tool and are always `bloqueado`. Criteria are imported from
+the producers' constants — never duplicate them. The latest round (mtime) of each source
+wins; for US-21 only the `avaliacao` subset can approve. Missing/unreadable/incoherent
+sources are `bloqueado`, never `aprovado`; the overall status is `aprovado` only if every
+section is. When a validation tool changes its artifact format, update its reader and
+`tests/report/test_concordancia.py` (which writes rounds with the real producers).
+
 US-28 (`tests/test_us28_trial_referencia.py`): regression test over a versioned
 **synthetic** video (`tests/fixtures/trial_referencia.mp4`) with a known trajectory
 injected as `PoseFrames` → `build_series`; expected values (abs. tolerance 1e-6) and

@@ -995,6 +995,32 @@ colunas foi conferido linha a linha contra as citações de
 saída automática continua pendente — quem tiver acesso ao script deve rodar
 o Cenário 1 do card e registrar o resultado aqui.
 
+### 5.2 Relatório de concordância humano-máquina (US-29)
+
+Junta num documento só o resultado de todas as comparações com a anotação manual (pose,
+descoberta, entrada, sequência, distância e estratégia), para anexar à ata de aceite:
+
+```powershell
+barnes report concordancia
+```
+
+Grava `docs/relatorio-concordancia.md` e `docs/relatorio-concordancia.json` (use
+`--saida` para outro lugar e `--dados` se as rodadas não estiverem em `data/`). O comando
+não compara nada: ele lê as rodadas que os comandos de validação já gravaram
+(`barnes pose evaluate`, `events calibrate`, `events sequence --annotations`,
+`metrics distance-validate`, `strategy agreement`). Gere o relatório de novo depois de
+cada rodada.
+
+Cada linha mostra o critério, o valor obtido, a diferença para o critério e o status:
+
+- **aprovado**: a rodada mais recente foi uma comparação real e passou;
+- **pendente (reprovado)**: houve comparação e ela não atingiu o critério;
+- **bloqueado (sem referência)**: não há anotação manual ou nenhuma rodada foi feita.
+
+O status geral só é aprovado quando todas as linhas estão aprovadas. Os trials comparados
+com fps variável aparecem numa seção à parte. Hoje, sem anotação do laboratório, todas as
+linhas estão bloqueadas.
+
 ## 6. Problemas comuns
 
 | Situação | Procedimento |

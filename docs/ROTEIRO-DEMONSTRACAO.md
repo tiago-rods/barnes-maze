@@ -1950,6 +1950,36 @@ O que dizer sobre o assistente web: num trial de probe, a tela de resultados mos
 palpite, o acerto e o tempo na região no lugar de latência e erros. Os vídeos da
 demonstração não incluem um probe com pose, então essa tela não é mostrada aqui.
 
+### B.21 US-29 — Relatório de concordância humano-máquina
+
+O que dizer antes: este é o documento que vai junto da ata de aceite. Ele junta as
+comparações com a anotação manual de todas as histórias e não faz nenhuma comparação
+nova. Sem anotação do laboratório, o resultado esperado é **tudo bloqueado**, e o
+relatório diz isso em vez de aprovar por omissão.
+
+Gere o relatório para uma pasta da demonstração, sem sobrescrever o de `docs/`:
+
+```powershell
+uv run barnes report concordancia --saida data\demo_concordancia\relatorio.md
+```
+
+O que mostrar no arquivo:
+
+- as declarações do topo (versão das definições, G3 não fechado, nenhum limiar
+  calibrado contra anotação humana);
+- a tabela com as oito validações, cada uma com critério, valor, diferença e status;
+- que as rodadas bloqueadas da demonstração (B.16, B.17) ficaram em pastas
+  `data\demo_*`, fora do layout padrão que o relatório lê (`data/`): por isso todas as
+  seções saem "nenhuma rodada", e o status geral sai bloqueado;
+- a seção de fps variável e a tabela de revisão da equipe no fim.
+
+**Aprovado, reprovado com a diferença e fps variável** ficam nos testes, com rodadas
+sintéticas gravadas pelas próprias ferramentas de cada história:
+
+```powershell
+uv run pytest tests/report/test_concordancia.py -v
+```
+
 ## Parte C — Encerramento
 
 Volte o terminal para o banco de desenvolvimento:

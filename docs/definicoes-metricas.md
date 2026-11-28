@@ -632,6 +632,46 @@ rodadas em ordem cronológica. A US-29 consome os `rodada.json`.
 O observador classifica sem ver a saída da regra, usando o critério da seção
 "Estratégias".
 
+### 4.5 Relatório de concordância humano-máquina (US-29)
+
+`barnes report concordancia` gera [`relatorio-concordancia.md`](relatorio-concordancia.md)
+(e o `.json` ao lado), que é o documento de apoio à ata de aceite (RN05 do card no
+Jira). Ele **não faz nenhuma comparação**: só lê as rodadas que as outras histórias já
+gravaram em `data/` (RN01) e as apresenta no mesmo formato (métrica, critério, valor
+obtido, diferença e status). Convenções da implementação (`barnes.report.concordancia`):
+
+- **Fontes:** US-08 (`data/pose/evaluations/*/avaliacao.json`), US-12/13
+  (`data/calibration/events/*.json`, lidas e validadas por `load_saved_round`), US-15
+  (`data/events/sequence-*/comparacao.json`), US-18
+  (`data/validation/distance/distance-*/correlacao.json`) e US-21
+  (`data/validation/strategy/agreement-*/rodada.json`). US-16 e US-17 não têm ferramenta
+  de comparação: saem como "comparação não realizada", com a causa (§4.0).
+- **Critérios:** importados das constantes do código, sem cópia: 0,5 corpo
+  (`MAX_BODY_FRACTION`), 0,5 s e 0,3 s (`TOLERANCES_SECONDS`), 0,95
+  (`SEQUENCE_AGREEMENT_THRESHOLD`, `R_THRESHOLD`) e 0,70 (`KAPPA_THRESHOLD`). US-16/17
+  citam o texto do CARDS (≤ 1 s, ≤ 1 erro), que não tem constante porque não há
+  ferramenta. Nenhum limiar novo no YAML.
+- **Rodada que vale:** a mais recente de cada fonte (data do arquivo). Uma reprovação nova
+  não fica escondida atrás de uma aprovação antiga. Na US-21, só a rodada do subconjunto
+  de **avaliação** pode aprovar; rodadas de calibração deixam a seção pendente.
+- **Status:** `aprovado` só com uma comparação real aprovada; `pendente` quando houve
+  comparação e ela reprovou (sai o valor e a diferença para o critério); `bloqueado`
+  sem referência humana ou sem rodada. Fonte ausente, ilegível ou incoerente sai
+  `bloqueado`, **nunca** `aprovado`. O status geral só é aprovado com todas as seções
+  aprovadas, então, enquanto US-16/17 não tiverem ferramenta, ele não sai aprovado.
+- **fps variável** (RN03): os trials que entraram em alguma comparação são cruzados com
+  `trials.fps_is_variable` e listados à parte, com a ressalva de que as tolerâncias
+  pressupõem fps constante. Sem trial comparado, o banco não é consultado.
+- **Estado em 28/11/2026:** todas as oito seções **bloqueadas** (nenhuma rodada de
+  validação registrada; §4.0) e status geral bloqueado. É o resultado honesto, não uma
+  falha do relatório.
+- **Revisão com a equipe (SCRUM-308):** passo de pessoas, não de código. Antes de anexar
+  o relatório à ata, a equipe revisa cada seção e preenche a tabela de revisão no fim do
+  relatório.
+- **Card × Jira:** o CARDS.md lista também cobertura de pose ≥ 0,98 e a comparação de
+  hazard ratios da US-25. O relatório segue as oito validações da SCRUM-301; a
+  comparação de hazard ratios aparece nas declarações como não feita (§5.1).
+
 ## 5. Aceite
 
 G3 exige aceite **por escrito** de quem decide as definições no laboratório.
