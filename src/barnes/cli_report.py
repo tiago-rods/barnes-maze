@@ -14,8 +14,14 @@ from barnes.db.export import (
     load_identity,
     set_experiment_group,
 )
+from barnes.db.probe import get_probe_result
 from barnes.metrics.latency import load_time_limit
 from barnes.report import write_csv
+from barnes.report.probes_complementar import (
+    PROBES_COMPLEMENTAR_COLUMNS,
+    build_probes_complementar_row,
+    missing_probes_complementar_row,
+)
 from barnes.report.probes_csv import (
     PROBES_CSV_ALL_COLUMNS,
     build_probes_row,
@@ -92,9 +98,16 @@ def register_report_commands(report_app: typer.Typer, command_errors: Callable) 
         out: Annotated[Path, typer.Option(help="Diretório de saída.")] = Path("data/processed"),
         dsn: Annotated[str | None, typer.Option(help="DSN; padrão BARNES_DATABASE_URL.")] = None,
     ) -> None:
-        """Exporta probes.csv no esquema do laboratório (US-25/US-26)."""
+        """Exporta probes.csv (US-25) e probes_complementar.csv (palpite, US-26).
+
+        O complementar nunca entra no probes.csv, que segue só o esquema lido pelo
+        `barnes_maze.py`. Probe sem `barnes probe analyze` sai com a linha vazia no
+        complementar e um aviso; isso não muda o código de saída do probes.csv.
+        """
         with command_errors():
             rows = []
+            complementar = []
+            sem_analise = []
             pendencias = []
             with get_connection(dsn) as conn:
                 trial_ids = list_trial_ids_by_phase(conn, experiment_id, "probe")
@@ -106,13 +119,38 @@ def register_report_commands(report_app: typer.Typer, command_errors: Callable) 
                         pendencias.append({"trial_id": trial_id, "motivo": str(exc)})
                         row = missing_probes_row(load_identity(conn, trial_id), probe_number=probe_number)
                     rows.append((trial_id, row))
+                    identity = load_identity(conn, trial_id)
+                    stored_probe = get_probe_result(conn, trial_id)
+                    if stored_probe is None:
+                        sem_analise.append(trial_id)
+                        complementar.append(
+                            missing_probes_complementar_row(
+                                identity, trial_id=trial_id, probe_number=probe_number
+                            )
+                        )
+                    else:
+                        complementar.append(
+                            build_probes_complementar_row(
+                                identity, stored_probe, probe_number=probe_number
+                            )
+                        )
 
             out.mkdir(parents=True, exist_ok=True)
             for trial_id, row in rows:
                 write_csv([row], out / f"probe_{trial_id}.csv", PROBES_CSV_ALL_COLUMNS)
             write_csv([row for _, row in rows], out / "probes.csv", PROBES_CSV_ALL_COLUMNS)
+            write_csv(
+                complementar, out / "probes_complementar.csv", PROBES_COMPLEMENTAR_COLUMNS
+            )
 
             typer.echo(f"{len(rows)} probe(s) exportado(s) em {out / 'probes.csv'}.")
+            typer.echo(f"Palpites (US-26) em {out / 'probes_complementar.csv'}.")
+            for trial_id in sem_analise:
+                typer.echo(
+                    f"Aviso: probe #{trial_id} sem análise de palpite; rode "
+                    f"`barnes probe analyze --trial {trial_id}`.",
+                    err=True,
+                )
             for pendencia in pendencias:
                 typer.echo(
                     f"Pendência: trial #{pendencia['trial_id']}: {pendencia['motivo']}", err=True

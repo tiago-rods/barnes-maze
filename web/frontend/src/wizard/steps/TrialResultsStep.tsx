@@ -12,7 +12,7 @@ import {
 } from 'recharts'
 
 import type { Job } from '@/api/jobs'
-import { type TrialResults, getTrialResults } from '@/api/results'
+import { type ProbeResult, type TrialResults, getTrialResults } from '@/api/results'
 import { frameUrl } from '@/api/videos'
 import { FrameCanvas } from '@/components/canvas/FrameCanvas'
 import { TrajectoryOverlay } from '@/components/canvas/TrajectoryOverlay'
@@ -107,10 +107,45 @@ function MetricCard({
   )
 }
 
+function probeConclusion(data: TrialResults): string[] {
+  const probe = data.probe
+  const block = data.results?.report?.probe
+  if (!probe) {
+    return [
+      block && !block.disponivel && block.motivo
+        ? `Probe trial sem análise de palpite: ${block.motivo}`
+        : 'Probe trial ainda sem análise de palpite (rode `barnes probe analyze`).',
+    ]
+  }
+  const lines: string[] = []
+  if (probe.primary_guess_buraco_platform === null) {
+    lines.push('O animal não checou nenhum buraco no probe: não há palpite.')
+  } else {
+    lines.push(
+      `Primeiro buraco checado: #${probe.primary_guess_buraco_platform} ` +
+        `(${fmt(probe.primary_guess_angulo_deg_room, 0, '°')} na sala), em ${fmt(probe.primary_guess_t_s, 1, ' s')} — ` +
+        (probe.correct_guess
+          ? 'é a posição do alvo treinado (palpite correto).'
+          : `não é a posição do alvo treinado (#${probe.alvo_buraco_platform}, ${fmt(probe.alvo_angulo_deg_room, 0, '°')} na sala).`),
+    )
+  }
+  lines.push(
+    `Passou ${fmt(probe.tempo_regiao_s, 1, ' s')} na região-alvo ` +
+      `(${fmt(probe.regiao_largura_graus, 0, '°')} centrados no alvo antigo), ` +
+      `${fmt(probe.fracao_tempo_regiao === null ? null : probe.fracao_tempo_regiao * 100, 0, '%')} do tempo com pose ` +
+      `(acaso: ${fmt((probe.regiao_largura_graus / 360) * 100, 0, '%')}).`,
+  )
+  lines.push(
+    `Alvo histórico lido do trial de treino #${probe.treino_trial_id} (última sessão antes do probe), não da montagem do probe.`,
+  )
+  return lines
+}
+
 function buildConclusion(data: TrialResults): string[] {
   const row = data.results
   const report = row?.report
   if (!row || !report) return []
+  if (data.trial.phase === 'probe') return probeConclusion(data)
   const lines: string[] = []
   const lat = report.latencias
   const target = report.target_hole_number_platform
@@ -164,6 +199,60 @@ function buildConclusion(data: TrialResults): string[] {
     lines.push('Estratégia de busca: não classificada (algum sinal da regra não pôde ser calculado).')
   }
   return lines
+}
+
+/** Cartões do probe trial (US-26), no lugar de latência, erros e estratégia. */
+function ProbeCards({
+  probe,
+  distance,
+  speed,
+}: {
+  probe: ProbeResult | null
+  distance: number | null
+  speed: number | null
+}) {
+  const guess = probe?.primary_guess_buraco_platform ?? null
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <MetricCard
+        title="Primeiro buraco checado"
+        value={guess === null ? '—' : `#${guess}`}
+        note={
+          probe && probe.primary_guess_angulo_deg_room !== null
+            ? `${fmt(probe.primary_guess_angulo_deg_room, 0, '°')} na sala (primary_guess)`
+            : 'primary_guess'
+        }
+      />
+      <MetricCard
+        title="Palpite correto"
+        value={
+          probe?.correct_guess === true ? 'Sim' : probe?.correct_guess === false ? 'Não' : '—'
+        }
+        note={
+          probe
+            ? `alvo treinado: #${probe.alvo_buraco_platform} (${fmt(probe.alvo_angulo_deg_room, 0, '°')})`
+            : 'correct_guess'
+        }
+        tone={probe?.correct_guess === false ? 'warn' : 'default'}
+      />
+      <MetricCard
+        title="Tempo na região-alvo"
+        value={fmt(probe?.tempo_regiao_s, 1, ' s')}
+        note={
+          probe
+            ? `${fmt(probe.fracao_tempo_regiao === null ? null : probe.fracao_tempo_regiao * 100, 0, '%')} do tempo · acaso ${fmt((probe.regiao_largura_graus / 360) * 100, 0, '%')}`
+            : undefined
+        }
+      />
+      <MetricCard
+        title="Checagens na região"
+        value={probe ? String(probe.checagens_regiao) : '—'}
+        note={probe ? `${probe.checagens_total} no probe inteiro` : undefined}
+      />
+      <MetricCard title="Distância percorrida" value={fmt(distance, 0, ' cm')} />
+      <MetricCard title="Velocidade média" value={fmt(speed, 1, ' cm/s')} />
+    </div>
+  )
 }
 
 interface TrialResultsStepProps {
@@ -231,6 +320,7 @@ export function TrialResultsStep({ trialId, onBack }: TrialResultsStepProps) {
     .find((job) => job.status === 'failed' && (!lastPose || job.id >= lastPose.id))
   const hasMetrics = report !== null
   const lat = report?.latencias
+  const isProbe = data.trial.phase === 'probe'
 
   return (
     <div className="flex flex-col gap-4">
@@ -314,57 +404,72 @@ export function TrialResultsStep({ trialId, onBack }: TrialResultsStepProps) {
             </CardContent>
           </Card>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <MetricCard
-              title="Latência S→D"
-              value={fmt(lat.primary_latency, 1, ' s')}
-              note={lat.primary_event === 0 ? 'censurado (tempo limite)' : 'descoberta do alvo'}
-              tone={lat.primary_event === 0 ? 'warn' : 'default'}
+          {isProbe ? (
+            <ProbeCards
+              probe={data.probe}
+              distance={report.deslocamento.distance_cm}
+              speed={report.deslocamento.mean_speed_cm_s}
             />
-            <MetricCard
-              title="Latência S→E"
-              value={fmt(lat.total_latency, 1, ' s')}
-              note={lat.total_event === 0 ? 'censurado (tempo limite)' : 'entrada no alvo'}
-              tone={lat.total_event === 0 ? 'warn' : 'default'}
-            />
-            <MetricCard
-              title="Erros antes do alvo"
-              value={report.erros.primary_errors === null ? '—' : String(report.erros.primary_errors)}
-              note={
-                report.erros.total_errors === null
-                  ? undefined
-                  : `${report.erros.total_errors} no trial inteiro`
-              }
-            />
-            <MetricCard
-              title="Estratégia"
-              value={
-                report.estrategia.classificacao
-                  ? (STRATEGY_TEXT[report.estrategia.classificacao]?.label ??
-                    report.estrategia.classificacao)
-                  : 'não classificada'
-              }
-              note="regra explícita (US-20)"
-            />
-            <MetricCard
-              title="Distância percorrida"
-              value={fmt(report.deslocamento.distance_cm, 0, ' cm')}
-            />
-            <MetricCard
-              title="Velocidade média"
-              value={fmt(report.deslocamento.mean_speed_cm_s, 1, ' cm/s')}
-            />
-            <MetricCard
-              title="Eficiência de rota"
-              value={fmt(report.eficiencia_rota.total_route_efficiency, 2, '×')}
-              note="percorrido ÷ linha reta (S→E)"
-            />
-            <MetricCard
-              title="Entropia"
-              value={fmt(report.entropia_bits, 2, ' bits')}
-              note="ocupação angular até o alvo"
-            />
-          </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <MetricCard
+                title="Latência S→D"
+                value={fmt(lat.primary_latency, 1, ' s')}
+                note={lat.primary_event === 0 ? 'censurado (tempo limite)' : 'descoberta do alvo'}
+                tone={lat.primary_event === 0 ? 'warn' : 'default'}
+              />
+              <MetricCard
+                title="Latência S→E"
+                value={fmt(lat.total_latency, 1, ' s')}
+                note={lat.total_event === 0 ? 'censurado (tempo limite)' : 'entrada no alvo'}
+                tone={lat.total_event === 0 ? 'warn' : 'default'}
+              />
+              <MetricCard
+                title="Erros antes do alvo"
+                value={report.erros.primary_errors === null ? '—' : String(report.erros.primary_errors)}
+                note={
+                  report.erros.total_errors === null
+                    ? undefined
+                    : `${report.erros.total_errors} no trial inteiro`
+                }
+              />
+              <MetricCard
+                title="Estratégia"
+                value={
+                  report.estrategia.classificacao
+                    ? (STRATEGY_TEXT[report.estrategia.classificacao]?.label ??
+                      report.estrategia.classificacao)
+                    : 'não classificada'
+                }
+                note="regra explícita (US-20)"
+              />
+              <MetricCard
+                title="Distância percorrida"
+                value={fmt(report.deslocamento.distance_cm, 0, ' cm')}
+              />
+              <MetricCard
+                title="Velocidade média"
+                value={fmt(report.deslocamento.mean_speed_cm_s, 1, ' cm/s')}
+              />
+              <MetricCard
+                title="Eficiência de rota"
+                value={fmt(report.eficiencia_rota.total_route_efficiency, 2, '×')}
+                note="percorrido ÷ linha reta (S→E)"
+              />
+              <MetricCard
+                title="Entropia"
+                value={fmt(report.entropia_bits, 2, ' bits')}
+                note="ocupação angular até o alvo"
+              />
+            </div>
+          )}
+          {isProbe && (
+            <p className="text-xs text-zinc-500">
+              Probe trial: latência, erros, eficiência e estratégia não se aplicam (não há alvo a
+              alcançar) e não são calculadas. O palpite é a primeira entrada num buraco, e o alvo é
+              o do último treino do animal, no referencial da sala (US-26).
+            </p>
+          )}
 
           <Card>
             <CardHeader>
@@ -429,7 +534,7 @@ export function TrialResultsStep({ trialId, onBack }: TrialResultsStepProps) {
             </CardContent>
           </Card>
 
-          {distanceToTarget.length > 0 && (
+          {!isProbe && distanceToTarget.length > 0 && (
             <Card>
               <CardHeader>
                 <CardTitle>Distância até o alvo ao longo do trial</CardTitle>

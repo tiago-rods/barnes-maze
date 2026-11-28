@@ -10,8 +10,10 @@ import yaml
 
 from barnes.events.discovery import DiscoveryParams, detect_discoveries
 from barnes.events.entry import EntryParams, detect_entries
+from barnes.events.probe import HistoricalTarget, ProbeParams, analyze_probe
 from barnes.events.sequence import build_sequence, to_visit_sequence
 from barnes.geometry.holes import generate_holes
+from barnes.geometry.reference_frame import positions_to_room, target_room_angle
 from barnes.io.trim import interval_from_seconds
 from barnes.io.video import load_trial_video
 from barnes.longitudinal.learning import summarize
@@ -153,6 +155,37 @@ def _build_trajectory_table(expected: dict, geometry, path: list[tuple[float, fl
     return table, interval
 
 
+def _probe_analysis(expected: dict, geometry, table, sequence):
+    """US-26 (SCRUM-300): o mesmo vídeo lido como probe trial sintético.
+
+    O alvo histórico é o alvo da própria montagem com rotação 0, como se o último treino
+    tivesse usado esta montagem; os limiares de região ficam no YAML do fixture.
+    """
+    cm_per_px = expected["cm_per_px"]
+    rotation = expected["rotation_deg"]
+    valid = table.column("centro_corpo_valido").to_numpy().astype(bool)
+    x = np.where(valid, table.column("centro_corpo_x_cm_image").to_numpy(), np.nan)
+    y = np.where(valid, table.column("centro_corpo_y_cm_image").to_numpy(), np.nan)
+    x_room, y_room = positions_to_room(geometry, rotation, x, y, cm_per_px=cm_per_px)
+    target = HistoricalTarget(
+        treino_trial_id=0,
+        treino_maze_config_id=0,
+        treino_rotation_deg=0.0,
+        treino_buraco_platform=geometry.target_hole.hole_number,
+        angulo_deg_room=target_room_angle(geometry),
+    )
+    regiao = expected["limiares_teste"]["probe"]
+    return analyze_probe(
+        sequence=sequence,
+        t_s=table.column("t_s").to_numpy(),
+        x_cm_room=x_room,
+        y_cm_room=y_room,
+        target=target,
+        target_hole_platform=geometry.target_hole.hole_number,
+        params=ProbeParams(regiao["regiao_alvo_tipo"], regiao["regiao_alvo_largura_graus"]),
+    )
+
+
 @pytest.fixture(scope="module")
 def expected() -> dict:
     return _load_expected()
@@ -235,6 +268,7 @@ def pipeline_output(expected: dict) -> dict:
         "coverage": coverage,
         "deslocamento": deslocamento,
         "eficiencia": eficiencia,
+        "probe": _probe_analysis(expected, geometry, table, sequence),
     }
 
 
@@ -432,3 +466,35 @@ def test_curva_us22(expected: dict, pipeline_output: dict) -> None:
         assert point["sd"] is None
         assert point["n_animals"] == expected["aprendizado"]["n_animals"]
     assert summarize([row], "entropy")["aggregate"] == []
+
+
+def test_probe_us26(expected: dict, pipeline_output: dict) -> None:
+    """US-26: palpite, acerto, tempo e checagens na região-alvo do probe sintético."""
+    tol = expected["tolerancia_absoluta"]
+    failures = RegressionFailures()
+    esperado = expected["probe"]
+    obtido = pipeline_output["probe"]
+    palpite = obtido.palpite
+    failures.check_eq(
+        "probe.primary_guess_buraco_platform",
+        palpite.primary_guess_buraco_platform,
+        esperado["primary_guess_buraco_platform"],
+    )
+    failures.check(
+        "probe.primary_guess_angulo_deg_room",
+        palpite.primary_guess_angulo_deg_room,
+        esperado["primary_guess_angulo_deg_room"],
+        tol,
+    )
+    failures.check_eq("probe.correct_guess", palpite.correct_guess, esperado["correct_guess"])
+    failures.check_eq(
+        "probe.alvo_buraco_platform", palpite.alvo_buraco_platform, esperado["alvo_buraco_platform"]
+    )
+    failures.check(
+        "probe.alvo_angulo_deg_room", obtido.alvo.angulo_deg_room, esperado["alvo_angulo_deg_room"], tol
+    )
+    for chave in ("tempo_regiao_s", "tempo_fora_s", "fracao_regiao"):
+        failures.check(f"probe.{chave}", getattr(obtido.regiao, chave), esperado[chave], tol)
+    failures.check_eq("probe.checagens_regiao", obtido.checagens_regiao, esperado["checagens_regiao"])
+    failures.check_eq("probe.checagens_total", obtido.checagens_total, esperado["checagens_total"])
+    failures.finish()

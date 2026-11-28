@@ -456,6 +456,26 @@ with gaps bridged straight (no ffill). Parameters live in `configs/default.yaml`
 `getattr(dtaidistance.dtw, "dtw_cc", None)` for the C backend; `dtw_ndim` has no such
 attribute, and the pure-Python fallback is ~1000× slower.
 
+US-26 (`metrics/phase.py`, `events/probe.py` pure, `db/probe.py`, `cli_probe.py`,
+migration `0015`): the probe mark is `trials.phase = 'probe'` (now also on
+`StoredTrial.phase`). **Isolation (RN05):** every stage that writes training metrics to
+the target asks `metrics.phase.is_training_trial` first: the web job `trial_metrics`
+(probe → latency/events/errors/efficiency/strategy/entropy all `None`, plus
+`resultado_probe`), `metrics process` (no `route_efficiency`) and strategy classification
+(CLI + job raise `TrainingMetricOnProbeError`). Unknown phase raises — never assume
+training. Don't compare with the string "probe" elsewhere. The historical target is the
+**last `acquisition` trial of the same experiment before the probe**, with ITS montagem
+and rotation (`db.probe.historical_target`), never the probe montagem's `is_target`.
+`primary_guess` = first item of the US-15 sequence (entry E, not discovery D) from the
+latest `events enter` execution, built with the historical target hole; `correct_guess`
+= same hole as `room_angle_to_hole(probe_geometry, target_angle, probe_rotation)`.
+Target region: sector of `probe.regiao_alvo_largura_graus` (90°) centred on the target,
+inclusive border, `centro_corpo` in the room frame. `resultado_probe` follows 0007 (one
+row per execution, composite FK); a trigger refuses non-probe trials. Export goes to
+`probes_complementar.csv`, never into `probes.csv`. Known gap: the US-25 `probes.csv`
+still uses the probe montagem's target and exports route efficiency for probes (not
+changed by US-26).
+
 US-28 (`tests/test_us28_trial_referencia.py`): regression test over a versioned
 **synthetic** video (`tests/fixtures/trial_referencia.mp4`) with a known trajectory
 injected as `PoseFrames` → `build_series`; expected values (abs. tolerance 1e-6) and

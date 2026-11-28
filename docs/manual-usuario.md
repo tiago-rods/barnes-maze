@@ -846,6 +846,42 @@ Cada rodada cria `data/reports/similarity/similarity-<id>/` com:
 Nada é gravado no banco. Se sobrar menos de 2 trials comparáveis, o comando para e
 lista os motivos das exclusões.
 
+### 4.10 Probe trial: palpite e tempo na região do alvo (US-26)
+
+O probe trial é o trial carregado com `--phase probe` (`barnes video load`). A fase
+fica gravada no trial e aparece no catálogo (`barnes catalog list`). No probe não há
+alvo a alcançar, então **as métricas de treino não são calculadas**: latência, erros,
+eficiência de rota, estratégia e entropia ficam vazias, no terminal, no banco e no
+assistente web. Distância e velocidade (§4.8) continuam valendo.
+
+A análise do probe:
+
+```powershell
+barnes probe analyze --trial 31
+```
+
+Antes, o probe precisa de série de pose (`barnes pose series`), rotação registrada e
+eventos de entrada (`barnes events enter`). O animal também precisa ter ao menos um
+trial de treino (`acquisition`) **antes** do probe: o alvo comparado é o do último
+treino, na posição da sala, não o marcado na montagem do probe. Sem treino anterior, o
+comando recusa.
+
+O comando mostra:
+
+- `primary_guess`: o primeiro buraco em que o animal **entrou** (o focinho dentro do
+  buraco), com a posição na sala;
+- `correct_guess`: se esse buraco está na posição do alvo treinado (`true`/`false`;
+  vazio se o animal não entrou em nenhum buraco);
+- `tempo_regiao_s` e `fracao_regiao`: tempo e fração do tempo com o centro do corpo no
+  quadrante centrado no alvo treinado (90°; por acaso, seriam 25%);
+- `checagens_regiao` / `checagens_total`: entradas em buracos do quadrante e no probe
+  inteiro.
+
+O resultado fica gravado no banco com a execução que o gerou, e o relatório completo vai
+para `data/probe/probe-<id>/probe.json` (inclui o tempo em cada quadrante). A largura da
+região fica em `configs/default.yaml`, seção `probe`. No assistente web, a tela de
+resultados de um probe mostra esses números no lugar de latência e erros.
+
 ## 5. Saídas
 
 Na US-02, os resultados são exibidos no terminal e persistidos no mesmo
@@ -860,6 +896,8 @@ respectivas histórias:
 | `data/validation/distance/distance-<id>/` | rodada de correlação da distância com a medida manual (US-18, seção 4.8) |
 | `data/processed/trial_<id>.csv` | linha de `trials.csv`/`probes.csv` de um único trial (US-25) |
 | `data/processed/trials.csv` / `data/processed/probes.csv` | consolidado de todos os trials de um experimento, no formato que o `barnes_maze.py` do laboratório lê sem alteração (US-25) |
+| `data/processed/probes_complementar.csv` | palpite e região-alvo de cada probe (US-26, seções 4.10 e 5.1), fora do `probes.csv` |
+| `data/probe/probe-<id>/probe.json` | relatório completo de uma análise de probe, com o tempo em cada quadrante (US-26) |
 | Curvas e trajetória desenhada | ainda não implementado |
 
 Todo trial com cobertura de pose calculada leva, nas saídas, a cobertura e a marcação de
@@ -936,6 +974,17 @@ também em `probes.csv`. O script **não** lê `primary_event` de `probes.csv`:
 ele calcula `primary_latency < total_latency` sozinho — por isso um probe
 sem descoberta sai com `primary_latency == total_latency == 90`, nunca em
 branco.
+
+**Palpite do probe (US-26): `probes_complementar.csv`.** `barnes report probes` grava,
+ao lado do `probes.csv`, o `probes_complementar.csv`, com uma linha por probe: chave
+`animal`, `group`, `probe` (a mesma do `probes.csv`), o alvo histórico
+(`target_angle_deg_room`, `target_hole_platform`, `treino_trial_id`), o palpite
+(`primary_guess_hole_platform`, `primary_guess_angle_deg_room`, `correct_guess` como 0/1)
+e a região-alvo (`time_target_region_s`, `target_region_fraction`,
+`checks_target_region`, `checks_total`). Ele usa o resultado atual de
+`barnes probe analyze` (§4.10); probe sem análise sai com a linha vazia e um aviso. O
+palpite **não** entra no `probes.csv`: o script do laboratório não o lê, e o `primary_*`
+de lá é a descoberta do alvo antigo, não a primeira entrada num buraco.
 
 **Limitação conhecida (RN03 do card):** o critério de aceite formal — "o
 `barnes_maze.py` carrega e processa o CSV gerado sem edição" — não pôde ser

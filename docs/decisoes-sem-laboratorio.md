@@ -586,6 +586,38 @@ dessas escolhas vem do laboratório:
 
 Decidido em: 27/11/2026 · por: equipe (usuário, no planejamento do Sprint 5)
 
+## 19. Probe trial: região-alvo e "checado" (US-26)
+
+**Decisão: região-alvo = quadrante de 90° centrado no alvo histórico; "checado" =
+entrada E da US-15, não a descoberta D.**
+
+O card pede o tempo "na quadrante-alvo (ou análogo definido pelo laboratório)" (RN04,
+pergunta B7) e o "primeiro buraco checado" (RN02), sem dizer o que é checar. Nada aqui
+vem do laboratório:
+
+| Chave em `configs/default.yaml` | Valor | Por quê |
+|---|---|---|
+| `probe.regiao_alvo_tipo` | `quadrante` | setor da plataforma centrado no alvo, a medida usual do probe no Barnes maze |
+| `probe.regiao_alvo_largura_graus` | `90` | um quarto da plataforma: o acaso é 25% do tempo |
+
+- **O alvo é o histórico**: o do último trial `acquisition` do animal antes do probe, no
+  referencial da sala, lido da montagem e da rotação daquele trial. Nunca o alvo marcado
+  na montagem do probe (o operador pode tê-la copiada de outra sessão) nem um valor fixo.
+- **"Checado" = entrada E** (US-13/15): o focinho dentro do buraco pela duração mínima
+  (§7). É a mesma checagem que conta como erro (§8) e que forma a sequência de visitação.
+  A descoberta D (aproximar-se e orientar a cabeça, US-11) não basta para ser um palpite:
+  notar um buraco de longe não é checá-lo.
+- **Diferença em relação ao `probes.csv`:** lá, `primary_latency`/`primary_distance` são
+  medidos até a **descoberta** D do buraco-alvo antigo (§4 e §11), porque é o que o
+  `barnes_maze.py` usa. Aqui, `primary_guess` é a primeira **entrada** E em **qualquer**
+  buraco. As duas coisas podem divergir: o animal pode descobrir o alvo antigo (D, que
+  entra no `probes.csv`) e checar primeiro outro buraco (E, que vira o palpite). O
+  palpite e o tempo na região vão em `probes_complementar.csv`, nunca no `probes.csv`.
+- **Sem treino anterior** (nenhum `acquisition` antes do probe): a análise é recusada,
+  sem alvo inventado.
+
+Decidido em: 28/11/2026 · por: equipe (usuário, no planejamento do Sprint 5)
+
 ---
 
 ## Referências citadas

@@ -25,6 +25,7 @@ from barnes.cli_learning import register_learning_commands
 from barnes.cli_longitudinal import register_longitudinal_commands
 from barnes.cli_metrics import register_metric_commands
 from barnes.cli_pose import register_pose_commands
+from barnes.cli_probe import register_probe_commands
 from barnes.cli_report import register_report_commands
 from barnes.cli_stats import register_stats_commands
 from barnes.cli_strategy import register_strategy_commands
@@ -97,6 +98,7 @@ from barnes.io.video import (
     verify_video_file,
 )
 from barnes.metrics import process_trial
+from barnes.metrics.phase import TRAINING_METRICS_SKIPPED, is_training_trial
 from barnes.pose.annotations import (
     ANNOTATIONS_CSV,
     KEYPOINTS,
@@ -194,6 +196,9 @@ longitudinal_app = typer.Typer(
     help="Análises entre trials, sob demanda: similaridade de trajetórias (US-24)."
 )
 app.add_typer(longitudinal_app, name="longitudinal")
+
+probe_app = typer.Typer(help="Probe trial: palpite e tempo na região do alvo histórico (US-26).")
+app.add_typer(probe_app, name="probe")
 
 
 @db_app.command("migrate")
@@ -999,13 +1004,18 @@ def process(
         # Resolução incompatível também falha antes de ler o CSV da trajetória inteiro.
         validate_frame_size(calibration, frame_size)
         points, times = _read_trajectory(trajectory)
+        # US-26 RN05: no probe não há alvo a alcançar, então a eficiência de rota (ao
+        # alvo) não é calculada, mesmo com --ideal-distance-px. Distância e velocidade sim.
+        training = is_training_trial(stored.phase)
+        if not training and ideal_distance_px is not None:
+            typer.echo(f"Aviso: {TRAINING_METRICS_SKIPPED}", err=True)
         metrics = process_trial(
             calibration.cm_per_px,
             points,
             times,
             frame_size=frame_size,
             interval=stored.interval,
-            ideal_distance_px=ideal_distance_px,
+            ideal_distance_px=ideal_distance_px if training else None,
         )
         thresholds = thresholds_snapshot()
         source = git_revision_record(PACKAGE_DIR)
@@ -1020,6 +1030,7 @@ def process(
             "trajectory_sha256": file_sha256(trajectory),
             "frame": frame,
             "ideal_distance_px": ideal_distance_px,
+            "fase": stored.phase,
             "px_per_10cm": px_per_10cm,
             "interval": asdict(stored.interval),
         }
@@ -1922,6 +1933,7 @@ register_strategy_commands(strategy_app, _command_errors)
 register_report_commands(report_app, _command_errors)
 register_stats_commands(stats_app, _command_errors)
 register_longitudinal_commands(longitudinal_app, _command_errors)
+register_probe_commands(probe_app, _command_errors)
 
 
 def _is_utf8(encoding: str | None) -> bool:

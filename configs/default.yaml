@@ -107,6 +107,16 @@ longitudinal:
   janela: ate_entrada_alvo      # US-24 — "ate_entrada_alvo" (S→E; censurado vai até o tempo limite) | "trial_inteiro"
   banda_sakoe_chiba: null       # US-24 — deslocamento máximo, em pontos reamostrados; null = sem banda
 
+# --- Probe trial (US-26) ------------------------------------------------------
+# Região-alvo do probe (RN04 do card: "quadrante-alvo, ou análogo definido pelo
+# laboratório"; pergunta B7). Decisão da equipe, sem resposta do laboratório:
+# docs/decisoes-sem-laboratorio.md, seção 19. Setor da plataforma centrado no alvo
+# HISTÓRICO (o do último treino do animal, no referencial da sala), com fronteira
+# inclusiva. Com 90°, é o quadrante-alvo, e o acaso é 25% do tempo.
+probe:
+  regiao_alvo_tipo: quadrante       # B7 · RN04 — setor centrado no alvo histórico
+  regiao_alvo_largura_graus: 90     # B7 · RN04 — largura do setor; 90 = quadrante
+
 # --- Trial (US-03, US-16) -----------------------------------------------------
 trial:
   tempo_limite_s: 180         # B5 — decisão da equipe (decisoes-sem-laboratorio.md §6);

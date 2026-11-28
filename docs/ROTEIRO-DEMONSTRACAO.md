@@ -1908,6 +1908,48 @@ uv run pytest tests/longitudinal tests/geometry/test_reference_frame.py tests/db
 O que mostrar no documento: o `manifesto.json` de uma rodada (gerado pelo teste da CLI)
 traz os parâmetros, os trials, a janela, a censura e os excluídos com o motivo.
 
+### B.20 US-26 — Probe trial: palpite e tempo na região do alvo
+
+O que dizer antes: no probe não há alvo a alcançar. O software marca o trial como probe
+(`trials.phase`), **não** calcula as métricas de treino (latência, erros, eficiência,
+estratégia) e mede outra coisa: o primeiro buraco em que o animal entrou
+(`primary_guess`), se ele está na posição do alvo **treinado** (`correct_guess`) e o tempo
+no quadrante desse alvo. O alvo vem do último treino do animal, no referencial da sala,
+nunca da montagem do probe (`docs/definicoes-metricas.md`, "Probe trial"; decisões em
+`docs/decisoes-sem-laboratorio.md` §19).
+
+A migração `0015` precisa estar aplicada no banco da demonstração:
+
+```powershell
+uv run barnes db migrate
+```
+
+**A análise só vale para probe.** O trial completo da demonstração (`$tc`) é de
+aquisição, então o comando recusa e explica por quê:
+
+```powershell
+uv run barnes probe analyze --trial $tc
+```
+
+**A fase fica visível no catálogo** (coluna da fase):
+
+```powershell
+uv run barnes catalog list --experiment-id $exp
+```
+
+**Palpite certo e errado, isolamento, tempo na região e as recusas** ficam nos testes,
+com montagens sintéticas em que o treino e o probe têm rotações diferentes. O mesmo
+buraco que seria "certo" pelo índice ou pelo alvo marcado na montagem do probe sai
+errado no referencial da sala. O vídeo de referência da US-28 também é lido como probe:
+
+```powershell
+uv run pytest tests/events/test_probe.py tests/test_cli_probe.py tests/db/test_probe.py tests/web/test_trial_metrics_probe.py tests/metrics/test_phase.py tests/test_us28_trial_referencia.py -v
+```
+
+O que dizer sobre o assistente web: num trial de probe, a tela de resultados mostra o
+palpite, o acerto e o tempo na região no lugar de latência e erros. Os vídeos da
+demonstração não incluem um probe com pose, então essa tela não é mostrada aqui.
+
 ## Parte C — Encerramento
 
 Volte o terminal para o banco de desenvolvimento:

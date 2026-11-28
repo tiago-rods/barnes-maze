@@ -165,6 +165,8 @@ class StoredTrial:
             as saídas do trial (US-09).
         trajectory_path: Arquivo atual da série de pose (US-09/US-10), ou
             `None` se ainda não foi gerada.
+        phase: `trials.phase` (`habituation`, `acquisition` ou `probe`). Decide se
+            as métricas de treino se aplicam (`barnes.metrics.phase`, US-26 RN05).
     """
 
     id: int
@@ -178,6 +180,7 @@ class StoredTrial:
     fps_real: float | None = None
     fps_is_variable: bool | None = None
     trajectory_path: Path | None = None
+    phase: str | None = None
 
 
 def get_trial(conn: psycopg.Connection, trial_id: int) -> StoredTrial:
@@ -194,7 +197,8 @@ def get_trial(conn: psycopg.Connection, trial_id: int) -> StoredTrial:
             """
             SELECT maze_config_id, width_px, height_px, fps_real,
                    start_time_seconds, end_time_seconds, interval_manually_adjusted,
-                   filepath, content_hash, file_size_bytes, fps_is_variable, trajectory_path
+                   filepath, content_hash, file_size_bytes, fps_is_variable, trajectory_path,
+                   phase
             FROM trials WHERE id = %s
             """,
             (trial_id,),
@@ -203,7 +207,7 @@ def get_trial(conn: psycopg.Connection, trial_id: int) -> StoredTrial:
     if row is None:
         raise ValueError(f"Trial {trial_id} não encontrado.")
     (maze_config_id, width, height, fps_real, start_s, end_s, manual, path, digest, size,
-     fps_variable, trajectory) = row
+     fps_variable, trajectory, phase) = row
     interval = (
         None
         if start_s is None or end_s is None
@@ -211,7 +215,7 @@ def get_trial(conn: psycopg.Connection, trial_id: int) -> StoredTrial:
     )
     return StoredTrial(
         trial_id, maze_config_id, width, height, interval, Path(path), digest, size,
-        fps_real, fps_variable, None if trajectory is None else Path(trajectory),
+        fps_real, fps_variable, None if trajectory is None else Path(trajectory), phase,
     )
 
 

@@ -114,7 +114,7 @@ def maze_config_id():
         conn.close()
 
 
-def _insert_trial(maze_config_id, video, interval):
+def _insert_trial(maze_config_id, video, interval, phase="acquisition"):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
@@ -125,7 +125,7 @@ def _insert_trial(maze_config_id, video, interval):
             experiment_id=experiment_id,
             maze_config_id=maze_config_id,
             video=load_trial_video(video),
-            phase="acquisition",
+            phase=phase,
             day_number=1,
             trial_number_in_day=1,
             rotation_deg=0.0,
@@ -162,6 +162,33 @@ def calibrate(args, length="20"):
     )
     assert result.exit_code == 0, result.output + repr(result.exception)
     return result
+
+
+def test_metrics_process_on_a_probe_skips_route_efficiency(args, maze_config_id, video, tmp_path):
+    """US-26 RN05: no probe, a eficiência de rota (ao alvo) não é calculada; a distância sim."""
+    probe = _insert_trial(
+        maze_config_id,
+        video,
+        interval_from_seconds(0.0, 4.0, 10.0, manually_adjusted=True),
+        phase="probe",
+    )
+    calibrate(args)
+    trajectory = tmp_path / "trajectory.csv"
+    trajectory.write_text("x_px,y_px,time_s\n10,10,0\n40,50,2\n70,90,4\n", encoding="utf-8")
+    result = runner.invoke(
+        cli.app,
+        [
+            "metrics", "process", *args, "--trial", str(probe),
+            "--trajectory", str(trajectory), "--ideal-distance-px", "80",
+        ],
+    )
+    assert result.exit_code == 0, result.output + repr(result.exception)
+    assert "Probe trial (US-26 RN05)" in result.output
+    metrics = json.loads(result.stdout)
+    assert "route_efficiency" not in metrics
+    assert metrics["distance_cm"] == pytest.approx(10)
+    with get_connection() as conn:
+        assert get_trial_result(conn, probe).route_efficiency is None
 
 
 def test_cli_full_flow_reuse_verification_and_recalibration(args, maze_config_id, trial_id, tmp_path, monkeypatch):

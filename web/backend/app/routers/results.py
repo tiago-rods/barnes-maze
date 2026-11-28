@@ -10,6 +10,7 @@ trial, a geometria da montagem e a trajetória reduzida para o gráfico.
 from __future__ import annotations
 
 import math
+from dataclasses import asdict
 from typing import Any
 
 import numpy as np
@@ -20,6 +21,7 @@ from psycopg.rows import dict_row
 from barnes.db.calibration import require_calibration
 from barnes.db.jobs import list_jobs_for_trial
 from barnes.db.maze_configs import get_maze_config
+from barnes.db.probe import get_probe_result
 from barnes.db.trial_results import get_trial_result
 from barnes.db.trials import get_trial
 from barnes.pose.trajectory import read_trajectory
@@ -139,6 +141,17 @@ def get_trial_results(trial_id: int, conn: psycopg.Connection = Depends(get_db))
         cm_per_px = require_calibration(conn, stored.maze_config_id).cm_per_px
     except ValueError:  # montagem sem escala (US-02): sem trajetória em px
         cm_per_px = None
+    # US-26: no probe, o cartão do palpite lê o resultado atual de `resultado_probe`.
+    probe = None
+    if trial["phase"] == "probe":
+        stored_probe = get_probe_result(conn, trial_id)
+        if stored_probe is not None:
+            probe = {
+                **asdict(stored_probe),
+                "calculated_at": stored_probe.calculated_at.isoformat(),
+                "fracao_tempo_regiao": stored_probe.fracao_tempo_regiao,
+            }
+
     trajectory = None
     if cm_per_px and stored.trajectory_path and stored.trajectory_path.is_file():
         trajectory = _trajectory_px(stored.trajectory_path, cm_per_px)
@@ -161,6 +174,7 @@ def get_trial_results(trial_id: int, conn: psycopg.Connection = Depends(get_db))
                 for job in list_jobs_for_trial(conn, trial_id)
             ],
             "results": results,
+            "probe": probe,
             "geometry": MazeGeometrySchema.model_validate(
                 geometry, from_attributes=True
             ).model_dump(),

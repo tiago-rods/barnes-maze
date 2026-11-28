@@ -32,6 +32,7 @@ from barnes.db.trial_results import insert_trial_result, list_trial_result_histo
 from barnes.events.sequence import build_sequence, to_visit_sequence
 from barnes.geometry.reference_frame import target_room_angle
 from barnes.metrics.errors import compute_errors, load_error_definition
+from barnes.metrics.phase import require_training_trial
 from barnes.pose.dataset import file_sha256, git_revision_record
 from barnes.pose.trajectory import read_metadata
 from barnes.provenance import DEFAULT_THRESHOLDS_PATH, PACKAGE_DIR, GitState, thresholds_snapshot
@@ -133,6 +134,9 @@ def register_strategy_commands(strategy_app: typer.Typer, command_errors: Callab
             thresholds = load_strategy_thresholds(config)
             error_definition = load_error_definition(config)
             inputs = load_trajectory_inputs(trial, dsn)
+            require_training_trial(
+                inputs.trial.phase, trial_id=trial, metrica="a estratégia de busca (US-20)"
+            )
             geometry, rotation_deg, target_hole_number, entries, source_execucao_id = (
                 load_sequence_entries(trial, dsn)
             )
