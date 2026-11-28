@@ -1,8 +1,9 @@
 """US-24 Cenário 3 / RN05: a similaridade só roda sob demanda, nunca no pipeline.
 
 Nenhum módulo do pipeline por trial (CLI de métricas e eventos, jobs web como o
-`trial_metrics`) pode importar a similaridade nem o DTW. Só o comando
-`barnes longitudinal similarity` (`cli_longitudinal`) a chama.
+`trial_metrics`) pode importar a similaridade nem o DTW. Só a chamam o comando
+`barnes longitudinal similarity` (`cli_longitudinal`) e o job web sob demanda
+`similarity_jobs`, os dois pela função de serviço `longitudinal.run.compute_similarity`.
 """
 
 from __future__ import annotations
@@ -13,11 +14,19 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SIMILARITY_MODULES = ("barnes.longitudinal.similarity", "barnes.cli_longitudinal", "dtaidistance")
+SIMILARITY_MODULES = (
+    "barnes.longitudinal.similarity",
+    "barnes.longitudinal.run",
+    "barnes.cli_longitudinal",
+    "dtaidistance",
+)
 ALLOWED = {
     REPO_ROOT / "src" / "barnes" / "cli.py",  # só registra o comando
     REPO_ROOT / "src" / "barnes" / "cli_longitudinal.py",
     REPO_ROOT / "src" / "barnes" / "longitudinal" / "similarity.py",
+    REPO_ROOT / "src" / "barnes" / "longitudinal" / "run.py",
+    # Job sob demanda: só roda quando o operador clica em "Calcular" no Dashboard.
+    REPO_ROOT / "web" / "backend" / "app" / "jobs" / "similarity_jobs.py",
 }
 
 

@@ -20,8 +20,10 @@ from .routers import (
     events,
     executions,
     experiments,
+    health,
     jobs,
     learning,
+    longitudinal,
     maze,
     metrics,
     pose,
@@ -60,6 +62,8 @@ app.include_router(metrics.router)
 app.include_router(strategy.router)
 app.include_router(learning.router)
 app.include_router(report.router)
+app.include_router(health.router)
+app.include_router(longitudinal.router)
 
 # US-30: o build do front (web/frontend/dist) é servido pela própria API no laboratório,
 # sem Node. Fica por último: o fallback de SPA não pode encobrir nenhuma rota /api.

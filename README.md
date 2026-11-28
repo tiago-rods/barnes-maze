@@ -193,6 +193,13 @@ feito por `scripts\empacotar.ps1`), a própria FastAPI serve `web/frontend/dist`
 afetado (`web/backend/app/frontend.py`). `scripts\iniciar.ps1` sobe o servidor e o
 worker e abre o navegador.
 
+**Saúde e Dashboard.** `GET /api/health` mostra banco (com migrações pendentes), fila e
+workers vivos, sem expor senha; o front exibe uma faixa quando algo está fora. O
+Dashboard edita o grupo do experimento, exporta `trials.csv`/`probes.csv`/
+`probes_complementar.csv` (um link por arquivo), calcula a similaridade (US-24, sob
+demanda, job `similarity`, migração `0016`) e gera a concordância (US-29, em
+`data/reports/concordancia/`). O download só serve `data/processed` e `data/reports`.
+
 **Modo demonstração.** Sem modelo de pose treinado, o passo de pose oferece
 "Rodar demonstração": uma trajetória **sintética** (regra fixa, em
 `web/backend/app/demo_pose.py`) passa pela inferência e por todo o pipeline real.

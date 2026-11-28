@@ -13,10 +13,13 @@ import {
 
 import type { Job } from '@/api/jobs'
 import { type ProbeResult, type TrialResults, getTrialResults } from '@/api/results'
+import { errorMessage } from '@/api/client'
+import { reprocessEvents, setRotation } from '@/api/trials'
 import { frameUrl } from '@/api/videos'
 import { FrameCanvas } from '@/components/canvas/FrameCanvas'
 import { TrajectoryOverlay } from '@/components/canvas/TrajectoryOverlay'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 const POLL_MS = 2000
@@ -255,6 +258,79 @@ function ProbeCards({
   )
 }
 
+/** Rotação registrada e correção: grava a nova rotação e reprocessa eventos e métricas. */
+function RotationFix({
+  trialId,
+  rotationDeg,
+  onReprocessing,
+}: {
+  trialId: number
+  rotationDeg: number | null
+  onReprocessing: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function handleSave() {
+    const value = Number(draft)
+    if (draft.trim() === '' || !Number.isFinite(value)) {
+      setError('Informe a rotação em graus (0 se a plataforma não foi girada).')
+      return
+    }
+    setError(null)
+    setBusy(true)
+    try {
+      await setRotation(trialId, value)
+      await reprocessEvents(trialId)
+      setMessage(`Rotação corrigida para ${value}°. Eventos e métricas estão sendo reprocessados.`)
+      setOpen(false)
+      onReprocessing()
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-600">
+        <span>
+          Rotação da plataforma:{' '}
+          {rotationDeg === null ? (
+            <span className="text-red-700">não registrada</span>
+          ) : (
+            `${rotationDeg}°`
+          )}
+        </span>
+        <Button variant="outline" size="sm" onClick={() => setOpen((v) => !v)}>
+          {open ? 'Cancelar' : 'Corrigir rotação'}
+        </Button>
+      </div>
+      {open && (
+        <div className="flex gap-2">
+          <Input
+            aria-label="Rotação correta (graus)"
+            type="number"
+            className="w-40"
+            placeholder="graus"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <Button onClick={handleSave} disabled={busy}>
+            Salvar e reprocessar
+          </Button>
+        </div>
+      )}
+      {message && <p className="text-sm text-green-700">{message}</p>}
+      {error && <p className="text-sm text-red-600">{error}</p>}
+    </div>
+  )
+}
+
 interface TrialResultsStepProps {
   trialId: number
   onBack?: () => void
@@ -264,6 +340,8 @@ export function TrialResultsStep({ trialId, onBack }: TrialResultsStepProps) {
   const [data, setData] = useState<TrialResults | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null)
+  // Incrementado ao corrigir a rotação: reinicia o acompanhamento do pipeline.
+  const [reloadKey, setReloadKey] = useState(0)
 
   const pipelineRunning = data ? pipelineInProgress(data.jobs) : true
 
@@ -286,7 +364,7 @@ export function TrialResultsStep({ trialId, onBack }: TrialResultsStepProps) {
       cancelled = true
       if (timer !== null) window.clearTimeout(timer)
     }
-  }, [trialId])
+  }, [trialId, reloadKey])
 
   const report = data?.results?.report ?? null
   const visits = report?.sequencia.map((item) => item.hole_number_platform) ?? []
@@ -347,6 +425,11 @@ export function TrialResultsStep({ trialId, onBack }: TrialResultsStepProps) {
             fase {data.trial.phase} · dia {data.trial.day_number} · trial{' '}
             {data.trial.trial_number_in_day} no dia
           </p>
+          <RotationFix
+            trialId={data.trial.id}
+            rotationDeg={data.trial.rotation_deg}
+            onReprocessing={() => setReloadKey((key) => key + 1)}
+          />
           <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {STAGES.map((stage) => {
               const job = latestJob(data.jobs, stage.kinds)

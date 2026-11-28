@@ -303,6 +303,10 @@ export function MazeAndCalibrationStep({ onBack, onNext }: MazeAndCalibrationSte
       setTrialError('Faltam dados do passo anterior — volte e confira o vídeo/experimento.')
       return
     }
+    if (rotationDeg === null) {
+      setTrialError('Volte ao passo 1 e informe a rotação da plataforma (0 se não foi girada).')
+      return
+    }
     try {
       const { job_id } = await loadTrial({
         path: videoPath,

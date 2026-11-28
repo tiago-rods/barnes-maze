@@ -25,6 +25,7 @@ from barnes.db.longitudinal import SimilarityTrial
 from barnes.db.trials import StoredTrial
 from barnes.geometry.holes import generate_holes
 from barnes.io.trim import interval_from_seconds
+from barnes.longitudinal import run as similarity_run
 from barnes.pose.dataset import file_sha256
 from barnes.pose.series import PoseFrames, build_series
 from barnes.pose.trajectory import write_trajectory
@@ -132,10 +133,10 @@ def fake_db(monkeypatch, tmp_path):
     """Banco simulado: o teste preenche `rows`, `inputs`, `executions` e `entries`."""
     state = {"rows": [], "inputs": {}, "executions": {}, "entries": {}}
     monkeypatch.setattr(
-        cli_longitudinal, "get_connection", lambda dsn=None: contextlib.nullcontext(object())
+        similarity_run, "get_connection", lambda dsn=None: contextlib.nullcontext(object())
     )
     monkeypatch.setattr(
-        cli_longitudinal, "list_similarity_trials", lambda conn, **kw: list(state["rows"])
+        similarity_run, "list_similarity_trials", lambda conn, **kw: list(state["rows"])
     )
 
     def load(trial_id, dsn):
@@ -144,14 +145,14 @@ def fake_db(monkeypatch, tmp_path):
             raise value
         return value
 
-    monkeypatch.setattr(cli_longitudinal, "load_trajectory_inputs", load)
+    monkeypatch.setattr(similarity_run, "load_trajectory_inputs", load)
     monkeypatch.setattr(
-        cli_longitudinal,
+        similarity_run,
         "latest_entry_execution_id",
         lambda conn, trial_id: state["executions"].get(trial_id),
     )
     monkeypatch.setattr(
-        cli_longitudinal,
+        similarity_run,
         "target_entry_time",
         lambda conn, *, trial_id, execucao_id, target_hole_number: state["entries"].get(trial_id),
     )

@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from barnes import cli, cli_concordancia
+from barnes import cli
 from barnes.events.calibration import (
     blocked_round,
     compare_events,
@@ -25,6 +25,7 @@ from barnes.events.calibration import (
 from barnes.events.sequence import compare_sequence
 from barnes.metrics.validation import DistancePair, correlate_distances
 from barnes.metrics.validation import blocked_record as distance_blocked
+from barnes.report import concordancia_run
 from barnes.report.concordancia import (
     ConcordanceReport,
     Section,
@@ -382,7 +383,7 @@ def test_cli_writes_markdown_and_json_without_touching_the_database(tmp_path, mo
     def no_database(*args, **kwargs):
         raise AssertionError("sem trial comparado, o banco não é aberto")
 
-    monkeypatch.setattr(cli_concordancia, "get_connection", no_database)
+    monkeypatch.setattr(concordancia_run, "get_connection", no_database)
     out = tmp_path / "docs" / "relatorio.md"
     result = runner.invoke(
         cli.app,
@@ -398,10 +399,10 @@ def test_cli_writes_markdown_and_json_without_touching_the_database(tmp_path, mo
 def test_cli_looks_up_variable_fps_for_compared_trials(tmp_path, monkeypatch):
     data = _all_approved(tmp_path)
     monkeypatch.setattr(
-        cli_concordancia, "get_connection", lambda dsn=None: contextlib.nullcontext(object())
+        concordancia_run, "get_connection", lambda dsn=None: contextlib.nullcontext(object())
     )
     monkeypatch.setattr(
-        cli_concordancia,
+        concordancia_run,
         "trials_fps",
         lambda conn, ids, keys: [TrialFps(13, "v13.mp4", "x" * 12, True)],
     )

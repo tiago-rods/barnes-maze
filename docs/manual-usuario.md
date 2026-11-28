@@ -280,18 +280,26 @@ em `http://127.0.0.1:8000/`. Deixe as duas janelas abertas enquanto usar o assis
 para encerrar, feche-as. O assistente tem quatro passos, mostrados no topo da página:
 **Vídeo e trial → Buracos e escala → Pose → Resultados**.
 
+Se o banco, a fila ou o worker estiverem fora, uma **faixa vermelha** no topo da página
+diz o quê e como resolver (a página consulta `http://127.0.0.1:8000/api/health` a cada
+10 s). Com o servidor parado, as mensagens dizem "Backend fora do ar". Veja a seção
+5.1.
+
 ### 3.2 Passo 1: vídeo e trial
 
 1. Clique em **Abrir Explorador de Arquivos…** e escolha o vídeo do trial (`.mp4`), ou
    liste os vídeos de uma pasta com **Listar vídeos**. Use os quadros para conferir que
    é o vídeo certo.
 2. Escolha o **Experimento** (um experimento = um animal) ou crie um novo com **Nome do
-   novo experimento**, **Animal** e **Criar experimento**. Sem animal cadastrado, o trial
-   não entra nas curvas de aprendizado.
+   novo experimento**, **Animal**, **Grupo (WT ou mutante)** e **Criar experimento**.
+   Sem animal, o trial não entra nas curvas de aprendizado. Sem grupo, a tela avisa e
+   oferece **Salvar grupo**: o `barnes_maze.py` trata qualquer grupo diferente de `WT`,
+   **inclusive vazio**, como mutante.
 3. Preencha **Fase** (`acquisition` para treino, `probe` para o probe trial,
    `habituation`), **Dia (sessão)**, **Trial no dia** e **Rotação da plataforma
-   (graus)**: 0 se a plataforma não foi girada. Sem a rotação, as análises que
-   comparam trials recusam o trial.
+   (graus)**. A rotação começa vazia e é **obrigatória**: o botão **Plataforma não
+   rotacionada (0°)** preenche 0 quando a plataforma não foi girada. O software nunca
+   supõe 0° sozinho.
 4. **Continuar →**.
 
 ### 3.3 Passo 2: buracos e escala
@@ -332,15 +340,38 @@ No fim, mostra:
   probe);
 - os avisos do cálculo (pose ausente, fps variável etc.).
 
-Se uma etapa falhar, a mensagem aparece em vermelho; veja a seção 5.
+A rotação registrada aparece no topo. Se ela estiver errada, **Corrigir rotação**,
+informe o valor certo e **Salvar e reprocessar**: a rotação é gravada e os eventos e
+as métricas do trial são recalculados (a página volta a acompanhar as etapas).
+
+Se uma etapa falhar, a mensagem aparece em vermelho. Um job que fica na fila mais de
+15 s sem nenhum worker conectado mostra o aviso para abrir o worker. Veja a seção 5.
 
 ### 3.6 Dashboard
 
-Em `http://127.0.0.1:8000/dashboard`: escolha o **Experimento** para ver o **Catálogo
-de trials** (fase, sessão, cobertura e qualidade da pose, situação do vídeo), as
-**Curvas de aprendizado**, o painel **Exportar** (`trials.csv`/`probes.csv`) e os **Jobs
-recentes** (o que está rodando ou falhou). Clicar num trial do catálogo abre os
-resultados dele.
+Em `http://127.0.0.1:8000/dashboard`, escolha o **Experimento**. Os cards são:
+
+- **Experimento:** mostra o animal e o grupo, e permite editar o **Grupo (WT ou
+  mutante)** com **Salvar grupo**.
+- **Catálogo de trials:** fase, sessão, cobertura e qualidade da pose, situação do
+  vídeo. Clicar num trial abre os resultados dele.
+- **Curvas de aprendizado.**
+- **Exportar:** **Exportar trials.csv** e **Exportar probes.csv** geram os arquivos e
+  mostram **um link por arquivo** (o consolidado, um por trial e, no probe, o
+  `probes_complementar.csv`), as **pendências** (trial exportado com a linha vazia, com
+  o motivo) e os avisos. Com o grupo vazio, um aviso amarelo aparece antes de exportar.
+- **Similaridade de trajetórias:** **Calcular similaridade** roda a matriz DTW dos trials
+  de aquisição do experimento, sob demanda. Mostra o andamento, o heatmap, os links de
+  `matriz.csv` e `manifesto.json` e a tabela dos trials excluídos, com o motivo.
+- **Concordância com a anotação manual:** **Gerar relatório de concordância** mostra o
+  status geral, a tabela das validações (aprovado, pendente, bloqueado), a seção de fps
+  variável e o link do `.md`. O relatório da web vai para
+  `data\reports\concordancia\`, nunca para `docs\`. Sem anotação manual, sai
+  bloqueado.
+- **Jobs recentes:** o que está rodando ou falhou.
+
+Os links de download só servem arquivos de `data\processed` e `data\reports`; qualquer
+outro caminho (por exemplo, o `.env`) é recusado (403).
 
 ## 4. Relatórios
 
@@ -349,11 +380,11 @@ resultados dele.
 | Relatório | No assistente web | Na linha de comando | Saída |
 |---|---|---|---|
 | `trials.csv` e `probes.csv` (formato do `barnes_maze.py`, US-25) | Dashboard → **Exportar** | `barnes report trials --experiment-id N` / `barnes report probes --experiment-id N` | `data\processed\` |
-| `probes_complementar.csv` (palpite do probe, US-26) | — | gerado junto com `barnes report probes` (depois de `barnes probe analyze --trial N`) | `data\processed\` |
+| `probes_complementar.csv` (palpite do probe, US-26) | Dashboard → **Exportar probes.csv** | gerado junto com `barnes report probes` (depois de `barnes probe analyze --trial N`) | `data\processed\` |
 | Curvas de aprendizado (US-22) | Dashboard → **Curvas de aprendizado** | `barnes metrics learning-curves --experiment N` | `data\reports\learning\` |
 | Distribuição de estratégias entre sessões ou grupos (qui-quadrado/Fisher, US-23) | — | `barnes stats contingency --experiment-id N [--dimensao grupo]` | `data\reports\contingency\` |
-| Similaridade de trajetórias (DTW, US-24) | — | `barnes longitudinal similarity --experiment-id N` | `data\reports\similarity\` |
-| Concordância com a anotação manual (US-29) | — | `barnes report concordancia` | `docs\relatorio-concordancia.md` |
+| Similaridade de trajetórias (DTW, US-24) | Dashboard → **Calcular similaridade** | `barnes longitudinal similarity --experiment-id N` | `data\reports\similarity\` |
+| Concordância com a anotação manual (US-29) | Dashboard → **Gerar relatório de concordância** (grava em `data\reports\concordancia\`) | `barnes report concordancia` | `docs\relatorio-concordancia.md` (CLI) |
 
 A escolha entre qui-quadrado e Fisher da US-23 depende de `estatistica.frequencia_esperada_minima`, que continua vazio em `configs\default.yaml` (a definir com o estatístico): enquanto estiver vazio, o comando monta a tabela mas recusa escolher o teste.
 
@@ -513,6 +544,10 @@ linhas estão bloqueadas.
 | A página mostra "O front do Barnes Maze ainda não foi construído" | o pacote veio sem `web\frontend\dist` | Peça o pacote gerado por `scripts\empacotar.ps1` (seção 1.5). A API funciona mesmo assim. |
 | `uv sync` falha com erro de certificado (TLS, `invalid peer certificate`) | proxy ou antivírus da instituição intercepta o HTTPS | Rode de novo com `--native-tls` (o instalador já faz isso sozinho na segunda tentativa). |
 | Depois de um `uv sync`, comandos de pose, anotação ou do assistente somem (`No module named ...`) | o `uv sync` **desinstala os extras que não estão no comando** | Rode o instalador de novo, ou repita o comando com **todos** os extras: `uv sync --locked --extra anotacao --extra web --extra longitudinal` (mais `--extra pose` na máquina com GPU). |
+| Faixa vermelha no topo do assistente, ou "Backend fora do ar: rode scripts\iniciar.ps1" | o servidor web parou, ou o banco, a fila ou o worker estão fora | A faixa diz qual componente está fora e como resolver. Com "Backend fora do ar", a janela do servidor foi fechada ou mostra um erro: rode `scripts\iniciar.ps1` de novo. |
+| "Na fila há mais de 15 s e nenhum worker está conectado" | a janela do worker foi fechada | Rode `scripts\iniciar.ps1` de novo (ele abre a janela do worker). Um worker encerrado some da contagem em cerca de 1 minuto. |
+| Download recusado (403) | o link aponta para fora de `data\processed` ou `data\reports` | Só os relatórios podem ser baixados pelo assistente; os demais arquivos ficam na pasta do projeto. |
+| Mensagem `campo: ...` ao enviar um formulário | um campo obrigatório ficou vazio (ex.: `rotation_deg`) | Preencha o campo indicado. A rotação é obrigatória: use **Plataforma não rotacionada (0°)** quando ela não foi girada. |
 | `O hash do modelo não confere` | o zip do modelo está corrompido ou não é o entregue | Copie o zip de novo a partir da entrega e confira o `.sha256` ao lado dele. Não use um modelo com hash diferente. |
 
 ### 5.2 Processamento

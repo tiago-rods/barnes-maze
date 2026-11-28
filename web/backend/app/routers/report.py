@@ -1,9 +1,9 @@
-"""`POST /api/report/...` — exportação trials.csv/probes.csv no esquema do laboratório (US-25/26).
+"""`/api/report/...` — exportações (US-25/26), concordância (US-29) e download.
 
-Mesma sequência que `cli_report.py`'s `trials`/`probes`/`set-group` já
-executam — leitura de banco e escrita de CSV, nunca abre vídeo: sync, sem
-job. `GET /api/report/download` serve o arquivo já escrito para o download
-nativo do navegador.
+Só orquestra: a exportação é `barnes.report.export` e a concordância é
+`barnes.report.concordancia_run`, as mesmas funções da CLI (`barnes report ...`). Tudo
+síncrono (lê o banco e grava arquivos; nunca abre vídeo). O download só serve arquivos
+de `data/processed` e `data/reports` (`barnes.report.downloads`); fora disso, 403.
 """
 
 from __future__ import annotations
@@ -14,20 +14,17 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
-from barnes.db.export import (
-    ExportError,
-    list_trial_ids_by_phase,
-    load_export_context,
-    load_identity,
-    set_experiment_group,
-)
+from barnes.db.export import ExportError, set_experiment_group
 from barnes.metrics.latency import load_time_limit
-from barnes.report import write_csv
-from barnes.report.probes_csv import PROBES_CSV_ALL_COLUMNS, build_probes_row, missing_probes_row
-from barnes.report.trials_csv import TRIALS_CSV_ALL_COLUMNS, build_trials_row, missing_trials_row
+from barnes.provenance import DEFAULT_THRESHOLDS_PATH
+from barnes.report.concordancia import STATUS_LABEL
+from barnes.report.concordancia_run import WEB_OUTPUT, build_concordance, write_concordance
+from barnes.report.downloads import DownloadForbidden, media_type, resolve_download
+from barnes.report.export import ExportOutcome, export_probes_csv, export_trials_csv
 
 from ..deps import get_db
 from ..schemas.report import (
+    ConcordanceResult,
     ExportProbesRequest,
     ExportResult,
     ExportTrialsRequest,
@@ -37,11 +34,26 @@ from ..schemas.report import (
 
 router = APIRouter(prefix="/api/report", tags=["report"])
 
+INLINE_SUFFIXES = {".png", ".svg"}
+
+
+def _result(outcome: ExportOutcome) -> ExportResult:
+    return ExportResult(
+        path=outcome.path.as_posix(),
+        count=outcome.count,
+        files=[path.as_posix() for path in outcome.files],
+        pendencias=[Pendencia(trial_id=p.trial_id, motivo=p.motivo) for p in outcome.pendencias],
+        avisos=list(outcome.avisos),
+    )
+
 
 @router.post("/set-group", status_code=204)
 def set_group(request: SetGroupRequest, conn: psycopg.Connection = Depends(get_db)) -> None:
+    group = request.group.strip()
+    if not group:
+        raise HTTPException(status_code=400, detail="Informe o grupo (ex.: WT ou mutante).")
     try:
-        set_experiment_group(conn, request.experiment_id, request.group)
+        set_experiment_group(conn, request.experiment_id, group)
     except ExportError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -55,59 +67,47 @@ def export_trials(
         if request.tempo_limite_s is not None
         else load_time_limit(Path(request.config))
     )
-    rows: list[tuple[int, dict]] = []
-    pendencias: list[Pendencia] = []
-    trial_ids = [
-        trial_id
-        for phase in ("habituation", "acquisition")
-        for trial_id in list_trial_ids_by_phase(conn, request.experiment_id, phase)
-    ]
-    for trial_id in trial_ids:
-        try:
-            context = load_export_context(conn, trial_id)
-            row = build_trials_row(context, tempo_limite_s=limite)
-        except ExportError as exc:
-            pendencias.append(Pendencia(trial_id=trial_id, motivo=str(exc)))
-            row = missing_trials_row(load_identity(conn, trial_id))
-        rows.append((trial_id, row))
-
-    out = Path(request.out_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    for trial_id, row in rows:
-        write_csv([row], out / f"trial_{trial_id}.csv", TRIALS_CSV_ALL_COLUMNS)
-    destination = out / "trials.csv"
-    write_csv([row for _, row in rows], destination, TRIALS_CSV_ALL_COLUMNS)
-    return ExportResult(path=str(destination), count=len(rows), pendencias=pendencias)
+    return _result(
+        export_trials_csv(
+            conn, request.experiment_id, out_dir=Path(request.out_dir), tempo_limite_s=limite
+        )
+    )
 
 
 @router.post("/probes", response_model=ExportResult)
 def export_probes(
     request: ExportProbesRequest, conn: psycopg.Connection = Depends(get_db)
 ) -> ExportResult:
-    rows: list[tuple[int, dict]] = []
-    pendencias: list[Pendencia] = []
-    trial_ids = list_trial_ids_by_phase(conn, request.experiment_id, "probe")
-    for probe_number, trial_id in enumerate(trial_ids):
-        try:
-            context = load_export_context(conn, trial_id)
-            row = build_probes_row(context, probe_number=probe_number)
-        except ExportError as exc:
-            pendencias.append(Pendencia(trial_id=trial_id, motivo=str(exc)))
-            row = missing_probes_row(load_identity(conn, trial_id), probe_number=probe_number)
-        rows.append((trial_id, row))
+    return _result(export_probes_csv(conn, request.experiment_id, out_dir=Path(request.out_dir)))
 
-    out = Path(request.out_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    for trial_id, row in rows:
-        write_csv([row], out / f"probe_{trial_id}.csv", PROBES_CSV_ALL_COLUMNS)
-    destination = out / "probes.csv"
-    write_csv([row for _, row in rows], destination, PROBES_CSV_ALL_COLUMNS)
-    return ExportResult(path=str(destination), count=len(rows), pendencias=pendencias)
+
+@router.post("/concordancia", response_model=ConcordanceResult)
+def concordancia() -> ConcordanceResult:
+    """Gera o relatório de concordância em `data/reports/concordancia/` (nunca em `docs/`)."""
+    report, avisos = build_concordance(dados=Path("data"), config=DEFAULT_THRESHOLDS_PATH)
+    md_path, json_path = write_concordance(report, WEB_OUTPUT)
+    record = report.as_record()
+    return ConcordanceResult(
+        status_geral=report.status_geral.value,
+        status_label=STATUS_LABEL[report.status_geral],
+        secoes=record["secoes"],
+        fps_variavel=record["fps_variavel"],
+        versao_definicoes=report.versao_definicoes,
+        markdown=md_path.as_posix(),
+        json_path=json_path.as_posix(),
+        avisos=list(avisos),
+    )
 
 
 @router.get("/download")
 def download(path: str) -> FileResponse:
-    file_path = Path(path)
-    if not file_path.is_file():
-        raise HTTPException(status_code=404, detail=f"Arquivo não encontrado: {path}")
-    return FileResponse(file_path, media_type="text/csv", filename=file_path.name)
+    try:
+        file_path = resolve_download(path)
+    except DownloadForbidden as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if file_path.suffix.lower() in INLINE_SUFFIXES:
+        # Imagens são exibidas no Dashboard (<img>), não baixadas.
+        return FileResponse(file_path, media_type=media_type(file_path))
+    return FileResponse(file_path, media_type=media_type(file_path), filename=file_path.name)

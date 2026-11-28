@@ -541,6 +541,27 @@ synthetic `.mp4` fixtures via `cv2.VideoWriter` instead.
 
 ## Conventions
 
+- **New logic lives in `src/barnes` as a service function; the CLI, the web routers
+  and the RQ jobs only orchestrate.** Examples: `report/export.py`
+  (`export_trials_csv`/`export_probes_csv`, also writes `probes_complementar.csv`),
+  `report/concordancia_run.py` (`build_concordance`/`write_concordance`; the web writes
+  under `data/reports/concordancia/`, never `docs/`), `longitudinal/run.py`
+  (`compute_similarity`, CLI + `jobs/similarity_jobs.py`, still on demand),
+  `report/downloads.py` (`resolve_download`: `GET /api/report/download` only serves
+  `data/processed` and `data/reports`, else 403) and `db/connection.database_status`.
+  Don't duplicate them in a router.
+- `GET /api/health` (`web/backend/app/routers/health.py`): database (with pending
+  migrations), queue ping and **live** RQ workers (heartbeat within
+  `queue.WORKER_ALIVE_S`; the worker runs with `worker_ttl=WORKER_TTL_S`, so a killed
+  worker drops out in about a minute). Never return user, password or the full URL. The
+  front polls it (`HealthProvider`/`HealthBanner`) and `JobProgress` warns about a job
+  queued > 15 s with no worker. `LoadTrialRequest.rotation_deg` has no default (omitting
+  it is a 422): the operator always states the rotation.
+- Smoke tests of the web flow must use a disposable database **and a disposable working
+  directory**: the pipeline writes `data/interim/trial_<id>.parquet` and
+  `data/processed/*.csv` relative to the cwd, so trial ids from a scratch database
+  overwrite the dev database's files with the same ids.
+
 US-22: `metrics learning-curves` reads only PostgreSQL through `db/learning.py`;
 `longitudinal/learning.py` aggregates successful trials into animal means and
 equally weighted group means with sample SD. `report/learning.py` exports

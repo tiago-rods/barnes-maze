@@ -2027,6 +2027,42 @@ manual, §1.6, e o exemplo usa o modo demonstração, porque não há modelo de 
 uv run pytest tests/web/test_frontend_static.py -v
 ```
 
+### B.23 Assistente web: fluxo completo no modo demonstração
+
+O que dizer antes: o mesmo pipeline da linha de comando, operado pelo navegador. Abra
+com `scripts\iniciar.ps1` (B.22) e siga, mostrando cada tela:
+
+1. **Faixa de saúde:** sem faixa vermelha no topo, banco, fila e worker estão de pé
+   (`http://127.0.0.1:8000/api/health` mostra o detalhe).
+2. **Passo 1:** escolha um vídeo e crie um experimento com animal e **Grupo = WT**.
+3. **Rotação obrigatória:** o campo começa vazio e **Continuar** fica desabilitado. Clique
+   em **Plataforma não rotacionada (0°)**.
+4. **Passo 2:** montagem (detectar borda e buracos, alvo) e escala (dois segmentos).
+   **Criar trial**.
+5. **Passo 3:** **Rodar demonstração** (trajetória sintética). Os resultados se
+   atualizam sozinhos até as métricas.
+6. **Corrigir rotação:** na tela de resultados, **Corrigir rotação**, informe 0 e
+   **Salvar e reprocessar**: eventos e métricas rodam de novo.
+7. **Probe:** carregue outro vídeo com Fase = `probe`, rode a demonstração e mostre o
+   cartão do palpite no lugar de latência e erros.
+8. **Dashboard → Exportar:** `trials.csv` e `probes.csv`, com um link por arquivo, o
+   `probes_complementar.csv` e as pendências. Abra o `trials.csv`: a coluna `group` é
+   `WT`.
+9. **Dashboard → Similaridade:** com dois trials de aquisição processados, **Calcular
+   similaridade** mostra o heatmap, os links e os excluídos.
+10. **Dashboard → Concordância:** **Gerar relatório de concordância** sai **bloqueado**
+    (sem anotação manual), gravado em `data\reports\concordancia\`.
+11. **Falhas visíveis:** feche a janela do worker e espere cerca de 1 minuto: a faixa
+    vermelha aparece, e um job novo avisa que não há worker. Um download fora dos
+    relatórios é recusado:
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}" "http://127.0.0.1:8000/api/report/download?path=.env"
+```
+
+O esperado é `403`. O mesmo roteiro foi rodado de forma automatizada pela API, num banco
+descartável, em 28/11/2026 (15/15 passos OK).
+
 ## Parte C — Encerramento
 
 Volte o terminal para o banco de desenvolvimento:

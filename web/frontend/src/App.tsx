@@ -1,12 +1,16 @@
 import { NavLink, Route, Routes } from 'react-router-dom'
 
+import { HealthBanner } from '@/components/HealthBanner'
+import { HealthProvider } from '@/components/HealthProvider'
 import { Dashboard } from '@/pages/Dashboard'
 import { SubmissionWizard } from '@/pages/SubmissionWizard'
 import { TrialResultsPage } from '@/pages/TrialResultsPage'
 
 function App() {
   return (
+    <HealthProvider>
     <div className="min-h-screen">
+      <HealthBanner />
       <nav className="flex gap-4 border-b border-zinc-200 px-6 py-3">
         <NavLink
           to="/wizard"
@@ -32,6 +36,7 @@ function App() {
         <Route path="/trials/:trialId" element={<TrialResultsPage />} />
       </Routes>
     </div>
+    </HealthProvider>
   )
 }
 

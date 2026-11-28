@@ -33,7 +33,7 @@ export function LearningCurveChart({ experimentId }: LearningCurveChartProps) {
   useEffect(() => {
     listMetrics()
       .then(setMetrics)
-      .catch(() => {})
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
   }, [])
 
   useEffect(() => {

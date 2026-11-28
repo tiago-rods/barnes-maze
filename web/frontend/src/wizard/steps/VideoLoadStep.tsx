@@ -15,6 +15,8 @@ import {
   listVideos,
   pickVideo,
 } from '@/api/videos'
+import { errorMessage } from '@/api/client'
+import { setGroup } from '@/api/report'
 import { getTrial } from '@/api/trials'
 import { FrameCanvas } from '@/components/canvas/FrameCanvas'
 import { Button } from '@/components/ui/button'
@@ -70,13 +72,15 @@ export function VideoLoadStep({ onNext, onUseExistingTrial }: VideoLoadStepProps
   const [newExperimentName, setNewExperimentName] = useState('')
   const [newExperimentDescription, setNewExperimentDescription] = useState('')
   const [newAnimalName, setNewAnimalName] = useState('')
+  const [newGroup, setNewGroup] = useState('')
+  const [missingGroup, setMissingGroup] = useState('')
   const [missingAnimalName, setMissingAnimalName] = useState('')
   const [experimentError, setExperimentError] = useState<string | null>(null)
 
   useEffect(() => {
     listExperiments()
       .then(setExperiments)
-      .catch(() => {})
+      .catch((err) => setExperimentError(errorMessage(err)))
   }, [])
 
   async function handleListVideos() {
@@ -140,14 +144,31 @@ export function VideoLoadStep({ onNext, onUseExistingTrial }: VideoLoadStepProps
         description: newExperimentDescription.trim() || undefined,
         animal_name: newAnimalName.trim(),
       })
+      if (newGroup.trim()) await setGroup(experiment_id, newGroup.trim())
       setExperiments(await listExperiments())
       setExperimentId(experiment_id)
       setCreatingExperiment(false)
       setNewExperimentName('')
       setNewExperimentDescription('')
       setNewAnimalName('')
+      setNewGroup('')
     } catch (err) {
       setExperimentError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  async function handleSaveGroup(targetExperimentId: number | null) {
+    setExperimentError(null)
+    if (targetExperimentId === null || !missingGroup.trim()) {
+      setExperimentError('Informe o grupo (ex.: WT ou mutante).')
+      return
+    }
+    try {
+      await setGroup(targetExperimentId, missingGroup.trim())
+      setExperiments(await listExperiments())
+      setMissingGroup('')
+    } catch (err) {
+      setExperimentError(errorMessage(err))
     }
   }
 
@@ -168,7 +189,9 @@ export function VideoLoadStep({ onNext, onUseExistingTrial }: VideoLoadStepProps
 
   const selectedExperiment = experiments.find((exp) => exp.id === experimentId) ?? null
 
-  const canContinue = videoPath !== null && videoInfo !== null && experimentId !== null
+  const rotationOk = rotationDeg !== null && Number.isFinite(rotationDeg)
+  const canContinue =
+    videoPath !== null && videoInfo !== null && experimentId !== null && rotationOk
 
   return (
     <div className="flex flex-col gap-4">
@@ -349,6 +372,7 @@ export function VideoLoadStep({ onNext, onUseExistingTrial }: VideoLoadStepProps
                       <option key={exp.id} value={exp.id}>
                         #{exp.id} — {exp.name}
                         {exp.animal_name ? ` (${exp.animal_name})` : ' (sem animal)'}
+                        {exp.group_label ? ` · grupo ${exp.group_label}` : ' · sem grupo'}
                       </option>
                     ))}
                   </select>
@@ -411,6 +435,19 @@ export function VideoLoadStep({ onNext, onUseExistingTrial }: VideoLoadStepProps
                 </div>
                 <div className="flex flex-col gap-1">
                   <FieldLabel
+                    htmlFor="new-group"
+                    text="Grupo (WT ou mutante)"
+                    hint="Coluna group do trials.csv. O barnes_maze.py trata qualquer valor diferente de WT, inclusive vazio, como mutante."
+                  />
+                  <Input
+                    id="new-group"
+                    placeholder="WT"
+                    value={newGroup}
+                    onChange={(e) => setNewGroup(e.target.value)}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <FieldLabel
                     htmlFor="new-experiment-description"
                     text="Descrição (opcional)"
                     hint="Descrição livre, opcional."
@@ -453,6 +490,29 @@ export function VideoLoadStep({ onNext, onUseExistingTrial }: VideoLoadStepProps
                 </div>
               </div>
             )}
+            {selectedExperiment && !selectedExperiment.group_label && !creatingExperiment && (
+              <div className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3">
+                <p className="text-sm text-amber-900">
+                  O experimento #{selectedExperiment.id} não tem grupo. Na exportação, o
+                  barnes_maze.py trata grupo vazio como mutante.
+                </p>
+                <div className="flex gap-2">
+                  <Input
+                    aria-label="Grupo (WT ou mutante)"
+                    placeholder="Grupo (WT ou mutante)"
+                    value={missingGroup}
+                    onChange={(e) => setMissingGroup(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => handleSaveGroup(experimentId)}
+                  >
+                    Salvar grupo
+                  </Button>
+                </div>
+              </div>
+            )}
             {experimentError && !creatingExperiment && (
               <p className="text-sm text-red-600">{experimentError}</p>
             )}
@@ -462,14 +522,25 @@ export function VideoLoadStep({ onNext, onUseExistingTrial }: VideoLoadStepProps
                 <FieldLabel
                   htmlFor="rotation"
                   text="Rotação da plataforma (graus)"
-                  hint="Rotação da plataforma física, em graus — usada para converter o buraco alvo entre o referencial da imagem e o da sala (US-05)."
+                  hint="Obrigatória. Rotação da plataforma física, em graus — usada para converter o buraco alvo entre o referencial da imagem e o da sala (US-05)."
                 />
                 <Input
                   id="rotation"
                   type="number"
-                  value={rotationDeg}
-                  onChange={(e) => setRotationDeg(Number(e.target.value))}
+                  placeholder="obrigatória"
+                  value={rotationDeg ?? ''}
+                  onChange={(e) =>
+                    setRotationDeg(e.target.value === '' ? null : Number(e.target.value))
+                  }
                 />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRotationDeg(0)}
+                >
+                  Plataforma não rotacionada (0°)
+                </Button>
               </div>
               <div className="flex flex-col gap-1">
                 <FieldLabel
@@ -499,6 +570,11 @@ export function VideoLoadStep({ onNext, onUseExistingTrial }: VideoLoadStepProps
               </div>
             </div>
 
+            {!rotationOk && (
+              <p className="text-sm text-amber-700">
+                Informe a rotação da plataforma para continuar (0 se ela não foi girada).
+              </p>
+            )}
             <div>
               <Button onClick={onNext} disabled={!canContinue}>
                 Continuar →

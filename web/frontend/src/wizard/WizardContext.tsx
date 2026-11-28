@@ -15,8 +15,9 @@ interface WizardContextValue {
   setDayNumber: (value: number) => void
   trialNumberInDay: number
   setTrialNumberInDay: (value: number) => void
-  rotationDeg: number
-  setRotationDeg: (value: number) => void
+  /** `null` até o operador informar (obrigatória, US-05): nunca supor 0°. */
+  rotationDeg: number | null
+  setRotationDeg: (value: number | null) => void
 }
 
 const WizardContext = createContext<WizardContextValue | null>(null)
@@ -37,7 +38,7 @@ export function WizardProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState('acquisition')
   const [dayNumber, setDayNumber] = useState(1)
   const [trialNumberInDay, setTrialNumberInDay] = useState(1)
-  const [rotationDeg, setRotationDeg] = useState(0)
+  const [rotationDeg, setRotationDeg] = useState<number | null>(null)
 
   return (
     <WizardContext.Provider
