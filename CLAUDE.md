@@ -355,8 +355,8 @@ D-to-E path length. Numeric C2 parameters are team decisions (raio_fator 1.0, 0.
 `evento_buraco.details` (0009) stores entry evidence; processing and events share
 one transaction. Recalculation reads the trajectory and its provenance without
 opening the video. See `docs/eventos-calibracao-entrada.md` for time conventions
-and actual acceptance blockers. `longitudinal`/`report` remain empty
-`__init__.py` stubs pending their user story; `stats` has only US-23 (below).
+and actual acceptance blockers. `longitudinal` holds US-22 (learning
+curves) and US-24 (similarity, below); `stats` has US-23 (below).
 
 US-18 (`metrics/displacement.py`, `metrics/validation.py`, `cli_metrics.py`): one
 distance and one mean speed per trial from the US-09 parquet (narrowed card: no
@@ -438,6 +438,23 @@ and are left out of the test. Chi-square vs Fisher by expected frequencies again
 without `method` SciPy also uses Monte Carlo, but unseeded (non-reproducible
 p-values). Don't name public functions `test_*` or classes `Test*` in `src/`: pytest
 collects them when a test module imports them.
+
+US-24 (`longitudinal/similarity.py` pure, `db/longitudinal.py`, `cli_longitudinal.py`,
+`report/similarity.py`): `barnes longitudinal similarity` is **on demand only** — a test
+(`tests/longitudinal/test_on_demand.py`) scans the imports of `src/` and `web/` and fails if
+anything but `cli_longitudinal` imports the similarity or `dtaidistance`. Don't call it from
+`metrics`/`events` or a web job. `dtaidistance` (extra `longitudinal`) is imported lazily
+inside the computation; without it the command raises `MissingLongitudinalExtraError`.
+Positions go through `geometry.reference_frame.positions_to_room` (same convention as
+`hole_to_room_angle`: room angle = image angle − image angle of hole 0 + rotation) after
+`require_rotations`. Window = S → first target entry from the latest `events enter`
+execution. Censored trials go to `trial.tempo_limite_s` and are flagged; no `events enter`
+means excluded, not censored. Resampling: N points by arc length over valid samples only,
+with gaps bridged straight (no ffill). Parameters live in `configs/default.yaml`
+`longitudinal:` (team parameters, not G3 thresholds). Outputs are files only (`matriz.csv`,
+`manifesto.json`, `heatmap.png`): no migration, nothing in the DB. Check
+`getattr(dtaidistance.dtw, "dtw_cc", None)` for the C backend; `dtw_ndim` has no such
+attribute, and the pure-Python fallback is ~1000× slower.
 
 US-28 (`tests/test_us28_trial_referencia.py`): regression test over a versioned
 **synthetic** video (`tests/fixtures/trial_referencia.mp4`) with a known trajectory

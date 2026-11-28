@@ -559,6 +559,33 @@ Decidido em: 12/11/2026 · por: equipe (aprovado por Lucas) · opção: **(b)**,
 - **Não muda:** o código das métricas (US-13, US-16, US-17, US-18) continua em
   cm e lendo os valores do YAML; a conversão para metros é trabalho da US-25.
 
+## 18. Similaridade de trajetórias (US-24)
+
+**Decisão: DTW sobre trajetórias reamostradas com N = 100 pontos, da soltura à entrada
+no alvo, no referencial da sala.**
+
+O card deixa em aberto o método, o tamanho da reamostragem e o trecho comparado. Nenhuma
+dessas escolhas vem do laboratório:
+
+| Chave em `configs/default.yaml` | Valor | Por quê |
+|---|---|---|
+| `longitudinal.metodo` | `dtw` | alinha trechos percorridos em ritmos diferentes; biblioteca com extensão em C (dtaidistance, Apache-2.0); Fréchet fica como alternativa documentada |
+| `longitudinal.reamostragem_pontos` | `100` | uma trajetória de 180 s tem até 4.500 amostras; 100 pontos ao longo do caminho preservam a forma da rota e mantêm o cálculo em frações de segundo |
+| `longitudinal.janela` | `ate_entrada_alvo` | o que interessa é a rota de busca até o alvo; depois de E o animal está na caixa de fuga, e esse trecho só adicionaria ruído |
+| `longitudinal.banda_sakoe_chiba` | `null` | sem restrição de alinhamento até haver motivo para impor uma |
+
+- **Trial censurado** (sem entrada no alvo até `trial.tempo_limite_s`): é comparado
+  **até o tempo limite** e marcado no manifesto (`censurado: true`,
+  `janela_motivo: censurado_tempo_limite`). Não é descartado, como na censura da
+  US-16. Uma busca que não termina é justamente o que a comparação deve mostrar.
+- **Entrada não avaliada** (`barnes events enter` nunca rodou no trial): o trial é
+  **excluído**, com o motivo no manifesto. Tratá-lo como censurado seria a "censura
+  falsa" que a US-16 evita.
+- São **parâmetros do método**, como os das seções `pose:` e `anotacao:`, e não
+  limiares do G3. Ficam registrados em cada rodada (`manifesto.json`).
+
+Decidido em: 27/11/2026 · por: equipe (usuário, no planejamento do Sprint 5)
+
 ---
 
 ## Referências citadas

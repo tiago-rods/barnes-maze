@@ -96,6 +96,17 @@ estrategia:
 estatistica:
   frequencia_esperada_minima: null   # US-23 RN02 — origem: estatístico / B1; usual 5 (Cochran)
 
+# --- Similaridade de trajetórias (US-24) --------------------------------------
+# Como `pose:` e `anotacao:`, NÃO são limiares de métrica do G3: são parâmetros do
+# método, escolhidos pela equipe (docs/decisoes-sem-laboratorio.md, seção 18) e
+# registrados no manifesto de cada rodada (RN03 do card no Jira). A comparação roda
+# só sob demanda (`barnes longitudinal similarity`), nunca no pipeline por trial.
+longitudinal:
+  metodo: dtw                   # US-24 — DTW 2D (dtaidistance); Fréchet só como alternativa documentada
+  reamostragem_pontos: 100      # US-24 RN02 — N pontos igualmente espaçados no caminho percorrido
+  janela: ate_entrada_alvo      # US-24 — "ate_entrada_alvo" (S→E; censurado vai até o tempo limite) | "trial_inteiro"
+  banda_sakoe_chiba: null       # US-24 — deslocamento máximo, em pontos reamostrados; null = sem banda
+
 # --- Trial (US-03, US-16) -----------------------------------------------------
 trial:
   tempo_limite_s: 180         # B5 — decisão da equipe (decisoes-sem-laboratorio.md §6);

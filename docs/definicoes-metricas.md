@@ -341,6 +341,71 @@ nunca descartado — exportado como `primary_event` e `total_event`.
 >   trazem a tabela completa, o teste, a estatística, os graus de liberdade, o valor-p,
 >   as frequências esperadas e a justificativa. Valor-p alto é resultado válido (RN05).
 
+### Similaridade de trajetórias
+
+> **US-24 — nota de implementação, não é a definição do laboratório
+> (`barnes.longitudinal.similarity`, `barnes longitudinal similarity`,
+> `tests/longitudinal/`).** Parâmetros da equipe na seção `longitudinal` de
+> `configs/default.yaml`, que não são limiares do G3; decisões em
+> [`decisoes-sem-laboratorio.md`](decisoes-sem-laboratorio.md) §18.
+>
+> - **Método (SCRUM-274): DTW 2D** (`dtaidistance.dtw_ndim`, Apache-2.0, extra
+>   `longitudinal`). O custo por ponto é a distância euclidiana, e o resultado sai em
+>   cm. Motivos: o DTW alinha trechos percorridos em ritmos diferentes, que é o caso de
+>   um animal que repete o caminho mais rápido ou mais devagar. O dtaidistance tem
+>   extensão em C (50 × 50 trajetórias em ~0,3 s). E o DTW soma todos os desvios, em
+>   vez de só o maior, então um único desvio pontual de pose não domina o valor. A
+>   **distância de Fréchet** discreta (`similaritymeasures`, MIT, no mesmo extra) fica
+>   como alternativa documentada, sem implementação: em Python ela custa O(n²) por par,
+>   sem C, e depende do maior desvio, o que a torna mais sensível a um erro de pose
+>   isolado.
+> - **Referencial da sala** (RN04): antes de comparar, cada posição do centro do corpo
+>   passa por `geometry.reference_frame.positions_to_room`, com a montagem, a escala e a
+>   rotação do trial (`require_rotations`: trial sem rotação recusa a rodada inteira). A
+>   convenção é a dos buracos (§6.3): origem no centro da plataforma, 0° no buraco de
+>   referência em repouso. Rotas iguais na sala dão a mesma trajetória, mesmo com a
+>   câmera deslocada ou a plataforma rotacionada.
+> - **Janela**: de S até a **entrada no buraco-alvo** (E, a primeira entrada no alvo
+>   na execução `events enter` mais recente). Trial censurado (sem E até o tempo limite,
+>   ou E depois dele) vai até `trial.tempo_limite_s` e fica marcado no manifesto
+>   (`censurado`, `janela_motivo`). Trial sem `events enter` executado é **excluído**:
+>   não se sabe onde a janela termina, e isso não é censura (como na US-16).
+>   `janela: trial_inteiro` compara até o tempo limite, sem olhar E.
+> - **Reamostragem** (RN02, SCRUM-275): N = 100 pontos igualmente espaçados ao longo do
+>   caminho percorrido (comprimento de arco), só com amostras válidas. Uma lacuna de
+>   pose fica ligada em linha reta entre a última amostra antes dela e a primeira
+>   depois, como na distância da US-16; nunca se repete a posição anterior (sem ffill).
+>   Reamostrar pelo caminho, e não pelo tempo, tira da comparação o tempo parado e a
+>   velocidade: o DTW compara a **forma** da rota. Duração e velocidade já são medidas
+>   pelas US-16/18.
+> - **Banda de Sakoe–Chiba**: `null` (alinhamento livre). Se definida, é o deslocamento
+>   máximo entre índices das duas séries reamostradas, em pontos.
+> - **Exclusões** (RN04 e Cenário 3 da versão do CARDS): qualidade de pose `insuficiente`
+>   (VIEW `qualidade_pose`), série que não passa nas checagens de
+>   `load_trajectory_inputs`, janela indefinida ou sem amostra válida. Cada exclusão vai
+>   para o manifesto com o motivo. Qualidade `revisao_pendente` ou não avaliada entra,
+>   com aviso.
+> - **Saída** (RN03, SCRUM-277): `data/reports/similarity/similarity-<id>/` com
+>   `matriz.csv` (simétrica, diagonal 0, cm), `manifesto.json` (parâmetros, tempo
+>   limite, trials com animal, sessão, rotação, sha256 e execução de cada trajetória,
+>   janela, censura, exclusões, backend do DTW, tempo de cálculo, commit/dirty e
+>   `versao_definicoes`) e `heatmap.png`. **Nada vai para o banco** (sem migração).
+> - **Sob demanda** (RN05, SCRUM-278): só `barnes longitudinal similarity` calcula. Um
+>   teste varre os imports de `src/` e `web/` e falha se o pipeline por trial (incluindo
+>   o job web `trial_metrics`) importar a similaridade ou o dtaidistance. O import do
+>   dtaidistance é tardio: importar a CLI não o carrega, e sem o extra a mensagem diz
+>   como instalá-lo.
+> - **Desempenho** (SCRUM-280), medido em 27/11/2026 (Windows, dtaidistance 2.5.1 com a
+>   extensão em C): 50 trajetórias sintéticas de 180 s a 25 fps (4.500 amostras cada),
+>   N = 100, matriz 50 × 50 com reamostragem em **~0,3 s**. Sem a extensão em C, o mesmo
+>   cálculo levou ~80 s em Python puro; o manifesto registra o backend usado. Não há
+>   conjunto real de trials com pose para medir.
+> - **Card × Jira:** o `docs/CARDS.md` ainda descreve a versão antiga (distância entre
+>   trials **consecutivos** do mesmo animal e curva ao longo das sessões). Esta
+>   implementação segue a SCRUM-273 do Jira (matriz entre todos os pares, sob demanda).
+>   Na matriz de um animal, ordenada por sessão, os pares consecutivos são a primeira
+>   diagonal acima da principal. A curva ao longo das sessões não é desenhada.
+
 ## 3. Protocolo de referência
 
 | | |

@@ -803,6 +803,49 @@ ver todas as rodadas em ordem: `barnes strategy agreement-history`. Sem `--manua
 rodada é registrada como **bloqueada**, que é a situação atual: não há rótulos de um
 observador.
 
+### 4.9 Similaridade de trajetórias (US-24, sob demanda)
+
+Compara a **forma** das rotas de vários trials e devolve uma matriz de distâncias DTW,
+em cm. Quanto menor a distância, mais parecidas as rotas. O cálculo só acontece quando
+você pede, e nenhum outro comando nem o assistente web o executa. Precisa do extra
+`longitudinal`, instalado **junto com os extras que a máquina já usa**:
+
+```powershell
+uv sync --extra anotacao --extra web --extra longitudinal
+```
+
+Um `uv sync` sem um extra desinstala esse extra. Sem o `longitudinal`, o comando
+explica o que instalar.
+
+```powershell
+barnes longitudinal similarity --experiment-id 9 --fase acquisition
+barnes longitudinal similarity --trials 12,15,21
+```
+
+Antes de comparar, cada trial precisa de:
+
+1. série de pose (`barnes pose series`) com qualidade diferente de `insuficiente`;
+2. rotação registrada (`barnes trial set-rotation`). Se faltar em **qualquer** trial,
+   a rodada inteira é recusada, com a lista dos trials;
+3. eventos de entrada (`barnes events enter`), porque a comparação vai da soltura até
+   a **entrada no buraco-alvo**. Trial que não entrou no alvo até o tempo limite é
+   comparado até o tempo limite e marcado como censurado.
+
+As trajetórias vão para o referencial da sala e são reamostradas com 100 pontos ao
+longo do caminho. O método, o número de pontos e a janela ficam na seção
+`longitudinal` de `configs/default.yaml`.
+
+Cada rodada cria `data/reports/similarity/similarity-<id>/` com:
+
+- `matriz.csv`: a matriz, com os ids dos trials na primeira linha e na primeira coluna;
+- `heatmap.png`: a mesma matriz como imagem;
+- `manifesto.json`: parâmetros, trials comparados (animal, sessão, rotação, janela,
+  censura, hash da trajetória), trials excluídos **com o motivo**, commit do código e
+  tempo de cálculo.
+
+Nada é gravado no banco. Se sobrar menos de 2 trials comparáveis, o comando para e
+lista os motivos das exclusões.
+
 ## 5. Saídas
 
 Na US-02, os resultados são exibidos no terminal e persistidos no mesmo

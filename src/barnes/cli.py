@@ -22,6 +22,7 @@ import typer
 
 from barnes.cli_events import register_event_commands
 from barnes.cli_learning import register_learning_commands
+from barnes.cli_longitudinal import register_longitudinal_commands
 from barnes.cli_metrics import register_metric_commands
 from barnes.cli_pose import register_pose_commands
 from barnes.cli_report import register_report_commands
@@ -188,6 +189,11 @@ app.add_typer(report_app, name="report")
 
 stats_app = typer.Typer(help="Estatística: distribuição de estratégias (US-23).")
 app.add_typer(stats_app, name="stats")
+
+longitudinal_app = typer.Typer(
+    help="Análises entre trials, sob demanda: similaridade de trajetórias (US-24)."
+)
+app.add_typer(longitudinal_app, name="longitudinal")
 
 
 @db_app.command("migrate")
@@ -1915,6 +1921,7 @@ register_learning_commands(metrics_app, _command_errors)
 register_strategy_commands(strategy_app, _command_errors)
 register_report_commands(report_app, _command_errors)
 register_stats_commands(stats_app, _command_errors)
+register_longitudinal_commands(longitudinal_app, _command_errors)
 
 
 def _is_utf8(encoding: str | None) -> bool:

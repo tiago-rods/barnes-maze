@@ -1858,6 +1858,56 @@ uv run pytest tests/test_us28_trial_referencia.py -q
 o YAML diz qual métrica mudou, por quê e qual decisão motivou a mudança (README, seção
 US-28). Exemplo real: a integração da US-18 acrescentou a seção `deslocamento` ao esperado.
 
+### B.19 US-24 — Similaridade de trajetórias (sob demanda)
+
+O que dizer antes: a comparação de rotas entre trials é uma **análise sob demanda**.
+Nenhum passo anterior a calculou, nem o assistente web. Ela leva as trajetórias ao
+referencial da sala, reamostra com 100 pontos da soltura à entrada no alvo e devolve
+uma matriz DTW em cm (`docs/definicoes-metricas.md`, "Similaridade de trajetórias";
+decisões em `docs/decisoes-sem-laboratorio.md` §18).
+
+O extra precisa estar instalado com os demais da máquina:
+
+```powershell
+uv sync --extra anotacao --extra web --extra longitudinal
+```
+
+**Rotação ausente recusa a rodada inteira** (US-05). Apague a rotação do `$t2`, rode, e
+devolva os 90° da B.7. O esperado é um erro que cita o `#<t2>` e o `barnes trial
+set-rotation`:
+
+```powershell
+docker exec barnes-maze-postgres-1 psql -U barnes -d barnes_demo -c "UPDATE trials SET rotation_deg = NULL WHERE id = $t2"
+```
+```powershell
+uv run barnes longitudinal similarity --experiment-id $exp
+```
+```powershell
+uv run barnes trial set-rotation $t2 90
+```
+
+**Exclusões com motivo.** Na demonstração só o trial completo (`$tc`) tem série de
+pose. Os outros trials do experimento ficam de fora com o motivo ("gere a série com
+`barnes pose series` primeiro"). Como sobra um trial só, o comando para e lista as
+exclusões, sem matriz:
+
+```powershell
+uv run barnes longitudinal similarity --experiment-id $exp
+```
+
+**A matriz, a invariância à rotação e o desempenho** ficam nos testes, com trajetórias
+sintéticas: idênticas dão 0, deslocadas crescem com o deslocamento, invertidas ficam
+longe, a mesma rota com a plataforma rotacionada e a câmera deslocada dá 0, e 50
+trajetórias de 180 s saem em menos de 1 s. Os testes também conferem que nenhum
+módulo do pipeline importa a similaridade:
+
+```powershell
+uv run pytest tests/longitudinal tests/geometry/test_reference_frame.py tests/db/test_longitudinal.py -v
+```
+
+O que mostrar no documento: o `manifesto.json` de uma rodada (gerado pelo teste da CLI)
+traz os parâmetros, os trials, a janela, a censura e os excluídos com o motivo.
+
 ## Parte C — Encerramento
 
 Volte o terminal para o banco de desenvolvimento:
